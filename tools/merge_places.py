@@ -86,6 +86,17 @@ JUNK = re.compile(r"for sale|for rent|offers?\b|online|للبيع|للإيجار
 COOP = re.compile(r"co-?op\b|cooperative|تعاوني", re.I)
 
 
+def phone(v):
+    d = re.sub(r"\D", "", re.split(r"[;,/]", v or "")[0])
+    d = d[5:] if d.startswith("00965") else d[3:] if d.startswith("965") and len(d) == 11 else d
+    return "+965" + d if len(d) == 8 else d if len(d) == 7 and d.startswith("1") else ""
+
+
+def link(v):
+    v = (v or "").split(";")[0].strip()
+    return v if re.match(r"https?://[\w.-]+\.\w+[^\s]*$", v, re.I) and len(v) < 140 else ""
+
+
 def norm(s):
     s = re.sub(r"[\u064b-\u065f\u0670\u0640]", "", s.lower())
     s = re.sub("[أإآ]", "ا", s).replace("ة", "ه").replace("ى", "ي")
@@ -127,6 +138,10 @@ def load(path, stats):
         ar, en = common.get("ar"), common.get("en")
         if ar:
             nm, en = ar, en or (nm if nm != ar else "")
+        ph = next((x for x in map(phone, p.get("phones") or []) if x), "")
+        ln = next((x for x in map(link, (p.get("websites") or []) + (p.get("socials") or [])) if x), "")
+        where = " ".join((a.get("freeform") or "") for a in p.get("addresses") or [])
+        exact = bool(ph) and (any(c.isdigit() for c in where) or bool(p.get("websites")))
         reason = None
         kd = kind_of(p.get("taxonomy"), nm)
         if p.get("operating_status") in ("permanently_closed", "temporarily_closed"):
@@ -139,16 +154,18 @@ def load(path, stats):
             reason = "stacked_point"   # موقع عام مو حقيقي
         elif kd is None:
             reason = "no_kind"
-        elif conf < (0.45 if kd in ("restaurant", "cafe", "market", "pharmacy", "mall", "hospital", "fuel", "bank") else 0.6):
-            reason = "low_confidence"
         elif kd in ("place", "hotel", "park", "beach", "fun", "gov", "sport", "school") and PRIVATE.search(nm):
             reason = "private"
+        elif conf >= 0.28 and exact and kd != "beach":
+            pass  # ثقة أقل، بس عنده هاتف وعنوان أو موقع: نبقيه ويطلع آخر النتائج
+        elif conf < (0.45 if kd in ("restaurant", "cafe", "market", "pharmacy", "mall", "hospital", "fuel", "bank") else 0.6):
+            reason = "low_confidence"
         elif kd == "place" and conf < 0.77:
             reason = "low_confidence"
         if reason:
             stats["drop_" + reason] += 1
             continue
-        out.append((nm, en or "", kd, la, lo, round(min(9, conf * 9))))
+        out.append((nm, en or "", kd, la, lo, round(min(9, conf * 9)), (ph, ln, "")))
     return out
 
 
@@ -171,7 +188,7 @@ def merge(osm_rows, extra, stats):
     out = []
 
     def add(r, check):
-        nm, en, kd, la, lo, w = r
+        nm, en, kd, la, lo, w, info = r
         keys = {norm(nm), norm(en)} - {""}
         sk = {skeleton(nm), skeleton(en)} - {""}
         if check:
@@ -183,12 +200,51 @@ def merge(osm_rows, extra, stats):
                 same = same or (d < 110 and any(len(x) >= 4 and x in osk for x in sk))
                 if same and o[2] not in ("street", "area", "block"):
                     stats["duplicates"] += 1
+                    # نكمّل الناقص من النسخة الثانية
+                    o[6] = tuple(a or b for a, b in zip(o[6], info))
+                    if o[5] <= 1:
+                        o[0], o[1], o[5] = nm, en, w
+                    elif o[2] == "place" and kd != "place":
+                        o[2] = kd
+                    if not o[1] and skeleton(nm) == skeleton(o[0]) and norm(nm) != norm(o[0]):
+                        o[1] = nm
                     return
+        r = list(r)
         out.append(r)
         grid[cell(la, lo)].append((r, keys, sk))
 
     for r in osm_rows:
         add(r, False)
-    for r in sorted(extra, key=lambda x: -x[5]):
+    for r in sorted(extra, key=lambda x: (-x[5], not x[6][2])):
         add(r, True)
+    return out
+
+
+ATP_KIND = {"cafe": "cafe", "ice_cream": "cafe", "bakery": "cafe", "fast_food": "restaurant", "restaurant": "restaurant", "bank": "bank", "atm": "bank", "money_transfer": "bank",
+            "car": "car", "car_repair": "car", "tyres": "car", "car_rental": "car", "motorcycle": "car", "truck": "car", "fuel": "fuel", "pharmacy": "pharmacy",
+            "supermarket": "market", "convenience": "market", "hotel": "hotel", "fitness_centre": "sport", "library": "place", "post_depot": "place"}
+
+
+def load_atp(path, stats):
+    """فروع من مواقع الشركات نفسها (All The Places، رخصة CC0): أدق مصدر للفروع وأوقات الدوام."""
+    out = []
+    for line in open(path, encoding="utf-8"):
+        f = json.loads(line)
+        p, (lo, la) = f["properties"], f["geometry"]["coordinates"][:2]
+        if p.get("addr:country") not in ("KW", None) or not (p.get("brand") or p.get("phone")):
+            continue
+        nm = p.get("name:ar") or p.get("brand:ar") or p.get("name") or p.get("brand")
+        if not nm or JUNK.search(nm):
+            continue
+        tag = next((p[k] for k in ("amenity", "shop", "tourism", "leisure") if p.get(k)), "")
+        kd = ATP_KIND.get(tag) or ("shop" if p.get("shop") else "place")
+        br = re.sub(r"\s+", " ", p.get("branch") or "").strip()
+        if tag == "atm":
+            nm = f"صراف آلي {nm}"
+        elif br and len(br) < 34 and norm(br) and norm(br) not in norm(nm) and norm(nm) not in norm(br) and skeleton(br) != skeleton(nm) and "#" not in br:
+            nm = f"{nm} - {br}"
+        en = p.get("brand") if p.get("brand") and norm(p["brand"]) not in norm(nm) else (p.get("name:en") or "")
+        oh = (p.get("opening_hours") or "").replace("\t", " ")
+        out.append((nm, en, kd, la, lo, 9, (phone(p.get("phone")), link(p.get("website")), oh if len(oh) < 200 else "")))
+    stats["atp_kept"] = len(out)
     return out

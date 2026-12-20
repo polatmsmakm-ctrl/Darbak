@@ -16,7 +16,7 @@ public final class RoadGraph: @unchecked Sendable {
     let length: [Float]
     let nameIx: [UInt32], refIx: [UInt32], destIx: [UInt32], lanesFwdIx: [UInt32], lanesBwdIx: [UInt32]
     let shapeCount: [UInt16]
-    let flags: [UInt8], cls: [UInt8], speed: [UInt8], lanes: [UInt8]
+    let flags: [UInt8], cls: [UInt8], speed: [UInt8], lanes: [UInt8], limits: [UInt8]
     let strings: [String]
 
     let outStart: [Int32], outEdges: [UInt32]
@@ -33,7 +33,7 @@ public final class RoadGraph: @unchecked Sendable {
     }
 
     public init(data: Data) throws {
-        guard data.count > 28, data.prefix(4) == Data("DRB1".utf8) else { throw LoadError.badFile }
+        guard data.count > 28, data.prefix(4) == Data("DRB2".utf8) else { throw LoadError.badFile }
         var pos = 4
         func read<T>(_ n: Int, _: T.Type) throws -> [T] {
             let bytes = n * MemoryLayout<T>.stride
@@ -58,7 +58,7 @@ public final class RoadGraph: @unchecked Sendable {
         let offs = try read(strN + 1, UInt32.self).map(Int.init)
         shapeCount = try read(e, UInt16.self)
         flags = try read(e, UInt8.self); cls = try read(e, UInt8.self)
-        speed = try read(e, UInt8.self); lanes = try read(e, UInt8.self)
+        speed = try read(e, UInt8.self); lanes = try read(e, UInt8.self); limits = try read(e, UInt8.self)
         let blob = try read(blobN, UInt8.self)
         strings = (0..<strN).map { String(decoding: blob[offs[$0]..<offs[$0 + 1]], as: UTF8.self) }
 
@@ -101,6 +101,8 @@ public final class RoadGraph: @unchecked Sendable {
     public func name(_ d: UInt32) -> String { strings[Int(nameIx[edge(d)])] }
     public func ref(_ d: UInt32) -> String { strings[Int(refIx[edge(d)])] }
     public func destination(_ d: UInt32) -> String { strings[Int(destIx[edge(d)])] }
+    /// حد السرعة المسجل، 0 = غير معروف
+    public func speedLimit(_ d: UInt32) -> Int { Int(limits[edge(d)]) }
     func turnLanes(_ d: UInt32) -> String { strings[Int(reversed(d) ? lanesBwdIx[edge(d)] : lanesFwdIx[edge(d)])] }
 
     func nodeCoord(_ n: UInt32) -> Coord { Coord(Double(nodeLat[Int(n)]) / 1e6, Double(nodeLon[Int(n)]) / 1e6) }

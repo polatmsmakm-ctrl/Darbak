@@ -7,7 +7,11 @@ public struct Place: Identifiable, Hashable, Codable, Sendable {
     public var kind: String
     public var area: String
     public var coord: Coord
-    public init(name: String, english: String = "", kind: String, area: String = "", coord: Coord) {
+    public var phone: String?
+    public var link: String?
+    public var hours: String?
+    public init(name: String, english: String = "", kind: String, area: String = "", coord: Coord, phone: String? = nil, link: String? = nil, hours: String? = nil) {
+        self.phone = phone; self.link = link; self.hours = hours
         self.name = name; self.english = english; self.kind = kind; self.area = area; self.coord = coord
     }
 }
@@ -32,7 +36,8 @@ public final class PlaceIndex: @unchecked Sendable {
         for line in tsv.split(separator: "\n") {
             let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
             guard f.count >= 6, let la = Double(f[4]), let lo = Double(f[5]) else { continue }
-            p.append(Place(name: f[0], english: f[1], kind: f[2], area: f[3], coord: Coord(la, lo)))
+            p.append(Place(name: f[0], english: f[1], kind: f[2], area: f[3], coord: Coord(la, lo),
+                           phone: f.count > 7 && !f[7].isEmpty ? f[7] : nil, link: f.count > 8 && !f[8].isEmpty ? f[8] : nil, hours: f.count > 9 && !f[9].isEmpty ? f[9] : nil))
             let w = Self.words(f[0]) + Self.words(f[1])
             k.append(w)
             s.append(w.map(Self.sound))
@@ -198,6 +203,19 @@ public final class PlaceIndex: @unchecked Sendable {
 
     public func nearest(kind: String, to c: Coord, limit: Int = 30) -> [Place] {
         places.filter { $0.kind == kind }.map { (Geo.distance($0.coord, c), $0) }.sorted { $0.0 < $1.0 }.prefix(limit).map(\.1)
+    }
+
+    /// أماكن على الطريق قدام السيارة: (المكان، موقعه على المسار، بعده عن المسار)
+    public func along(_ r: Route, from d: Double, kind: String, within: Double = 400, limit: Int = 25) -> [(place: Place, at: Double, off: Double)] {
+        let pts = r.points
+        guard let a = pts.map(\.lat).min(), let b = pts.map(\.lat).max(), let c = pts.map(\.lon).min(), let e = pts.map(\.lon).max() else { return [] }
+        let m = 0.005
+        var out: [(place: Place, at: Double, off: Double)] = []
+        for p in places where p.kind == kind && p.coord.lat > a - m && p.coord.lat < b + m && p.coord.lon > c - m && p.coord.lon < e + m {
+            let h = r.offset(of: p.coord, from: d)
+            if h.dist <= within, h.at > d + 150 { out.append((p, h.at, h.dist)) }
+        }
+        return Array(out.sorted { $0.at < $1.at }.prefix(limit))
     }
 
     /// اسم المنطقة لأقرب مكان

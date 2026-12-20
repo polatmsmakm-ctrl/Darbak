@@ -110,7 +110,7 @@ def road_info(t):
         name_en = " ".join([name_en, t.get("alt_name:en") or "", name]).replace(";", " ")
         name = COMMON[name]
     dest = t.get("destination:ar") or t.get("destination") or t.get("destination:street") or ""
-    return dict(cls=CLASSES.index(base), flags=flags, speed=sp, lanes=lanes, name=name,
+    return dict(cls=CLASSES.index(base), flags=flags, speed=sp, lanes=lanes, limit=min(ms or 0, 140), name=name,
                 name_en=name_en, ref=t.get("ref") or "", dest=dest, tlf=tl_f, tlb=tl_b)
 
 
@@ -160,6 +160,35 @@ class Poly:
         return inside
 
 
+def details(t):
+    """هاتف، رابط، أوقات الدوام"""
+    ph = t.get("phone") or t.get("contact:phone") or t.get("contact:mobile") or t.get("mobile") or ""
+    ln = t.get("website") or t.get("contact:website") or t.get("contact:instagram") or t.get("url") or ""
+    if ln and not ln.startswith("http"):
+        insta = ln == t.get("contact:instagram") and "/" not in ln
+        ln = "https://instagram.com/" + ln.strip("@ ") if insta else "https://" + ln
+    return mp.phone(ph), mp.link(ln), (t.get("opening_hours") or "").replace("\t", " ").replace("\n", " ")
+
+
+UNNAMED = {("amenity", "fuel"): "محطة بنزين", ("amenity", "atm"): "صراف آلي", ("amenity", "place_of_worship"): "مسجد", ("amenity", "police"): "نقطة شرطة",
+           ("amenity", "pharmacy"): "صيدلية", ("amenity", "restaurant"): "مطعم", ("amenity", "fast_food"): "مطعم", ("amenity", "parking"): "مواقف سيارات",
+           ("shop", "convenience"): "بقالة", ("shop", "supermarket"): "سوبرماركت", ("shop", "car_repair"): "كراج", ("shop", "hairdresser"): "صالون",
+           ("amenity", "car_wash"): "مغسلة سيارات", ("amenity", "toilets"): "دورات مياه", ("leisure", "park"): "حديقة"}
+
+
+def unnamed(t):
+    """خدمات مرسومة بالخريطة بدون اسم: نعطيها اسم من نوعها ومشغّلها"""
+    if t.get("access") in ("private", "no"):
+        return None
+    for (k, v), nm in UNNAMED.items():
+        if t.get(k) == v:
+            if v == "place_of_worship" and t.get("religion") not in (None, "muslim"):
+                return None
+            op = t.get("brand:ar") or t.get("brand") or t.get("operator:ar") or t.get("operator") or ""
+            return f"{nm} {op}".strip()
+    return None
+
+
 def poi_kind(t):
     a, s = t.get("amenity"), t.get("shop")
     if t.get("place") in ("city", "town", "suburb", "neighbourhood", "village", "quarter", "island", "hamlet", "locality"):
@@ -171,7 +200,7 @@ def poi_kind(t):
              "fast_food": "restaurant", "food_court": "restaurant", "cafe": "cafe", "ice_cream": "cafe",
              "school": "school", "kindergarten": "school", "university": "university", "college": "university",
              "bank": "bank", "atm": "bank", "police": "police", "fire_station": "police",
-             "parking": "parking", "cinema": "fun", "theatre": "fun"}
+             "parking": "parking", "car_wash": "car", "toilets": "place", "cinema": "fun", "theatre": "fun"}
     if a in table:
         return table[a]
     if s in ("mall", "department_store"):
@@ -203,11 +232,12 @@ def poi_kind(t):
     return None
 
 
-def main(src, out, clip=True, overture=None):
+def main(src, out, clip=True, overture=None, atp=None):
     stats = collections.Counter()
     roads, usage, coords = [], collections.Counter(), {}
     blocked, places, areas, restr, rings = set(), [], [], [], []
     addr = collections.Counter()
+    cams, camlim = {}, {}
 
     fp = osmium.FileProcessor(src).with_locations().with_areas()
     for o in fp:
@@ -220,11 +250,14 @@ def main(src, out, clip=True, overture=None):
             for k in t:
                 if k.k.startswith("addr:"):
                     addr[k.k] += 1
+            if t.get("highway") == "speed_camera" or (t.get("enforcement") == "maxspeed"):
+                cams[o.id] = [o.location.lat, o.location.lon, parse_speed(t.get("maxspeed")) or 0]
             nm = t.get("name") or t.get("name:ar") or t.get("name:en")
-            if nm:
+            auto = None if nm else unnamed(t)
+            if nm or auto:
                 kd = poi_kind(t)
                 if kd:
-                    places.append((t.get("name:ar") or t.get("name") or nm, t.get("name:en") or "", kd, o.location.lat, o.location.lon, t.get("place") or ""))
+                    places.append((t.get("name:ar") or t.get("name") or nm or auto, t.get("name:en") or "", kd, o.location.lat, o.location.lon, t.get("place") or ("auto" if auto else ""), details(t)))
         elif o.is_way():
             info = road_info(t)
             if not info:
@@ -238,6 +271,10 @@ def main(src, out, clip=True, overture=None):
                 continue
             roads.append((o.id, pts, info))
         elif o.is_relation():
+            if t.get("type") == "enforcement" and t.get("maxspeed"):
+                for m in o.members:
+                    if m.role == "device" and m.type == "n":
+                        camlim[m.ref] = parse_speed(t.get("maxspeed")) or 0
             if t.get("type") == "restriction":
                 r = t.get("restriction:motorcar") or t.get("restriction") or ""
                 if not (r.startswith("no_") or r.startswith("only_")) or "motorcar" in (t.get("except") or ""):
@@ -260,7 +297,8 @@ def main(src, out, clip=True, overture=None):
                     (t.get("ISO3166-1") == "KW" or t.get("ISO3166-1:alpha2") == "KW" or t.get("name:en") == "Kuwait"):
                 rings = outer
                 continue
-            if not nm:
+            auto = None if nm else unnamed(t)
+            if not nm and not auto:
                 continue
             big = max(outer, key=len)
             la = sum(p[0] for p in big) / len(big)
@@ -270,11 +308,11 @@ def main(src, out, clip=True, overture=None):
                 stats[f"admin{lvl}"] += 1
                 if lvl >= 6:
                     areas.append((t.get("name:ar") or nm, Poly(outer), lvl))
-                    places.append((t.get("name:ar") or nm, t.get("name:en") or "", "area", la, lo, "suburb"))
+                    places.append((t.get("name:ar") or nm, t.get("name:en") or "", "area", la, lo, "suburb", ("", "", "")))
                 continue
             kd = poi_kind(t)
             if kd:
-                places.append((t.get("name:ar") or t.get("name") or nm, t.get("name:en") or "", kd, la, lo, ""))
+                places.append((t.get("name:ar") or t.get("name") or nm or auto, t.get("name:en") or "", kd, la, lo, "auto" if auto else "", details(t)))
 
     border = Poly(rings) if rings else None
     stats["border_rings"] = len(rings)
@@ -363,14 +401,15 @@ def main(src, out, clip=True, overture=None):
             strings.append(v)
         return sidx[v]
 
-    col = {k: array(c) for k, c in dict(a="I", b="I", ss="I", sc="H", ln="f", fl="B", cl="B", sp="B", la="B", nm="I", rf="I", ds="I", tf="I", tb="I").items()}
+    col = {k: array(c) for k, c in dict(a="I", b="I", ss="I", sc="H", ln="f", fl="B", cl="B", sp="B", la="B", lm="B", nm="I", rf="I", ds="I", tf="I", tb="I").items()}
     slat, slon = array("i"), array("i")
     by_way_node = collections.defaultdict(list)
     for i, (a, b, shape, info, wid, r1, r2) in enumerate(edges):
         col["a"].append(remap[a]); col["b"].append(remap[b])
         col["ss"].append(len(slat)); col["sc"].append(len(shape))
         col["ln"].append(sum(hav(shape[j], shape[j + 1]) for j in range(len(shape) - 1)))
-        col["fl"].append(info["flags"]); col["cl"].append(info["cls"]); col["sp"].append(info["speed"]); col["la"].append(info["lanes"])
+        col["fl"].append(info["flags"]); col["cl"].append(info["cls"]); col["sp"].append(info["speed"]); col["la"].append(info["lanes"]); col["lm"].append(info["limit"])
+        stats["limit_edges"] += bool(info["limit"])
         col["nm"].append(s(info["name"])); col["rf"].append(s(info["ref"])); col["ds"].append(s(info["dest"]))
         col["tf"].append(s(info["tlf"])); col["tb"].append(s(info["tlb"]))
         for la, lo in shape:
@@ -400,10 +439,10 @@ def main(src, out, clip=True, overture=None):
     nlon = array("i", [round(node_ll[i][1] * 1e6) for i in inv])
 
     with open(f"{out}/kuwait.graph", "wb") as f:
-        f.write(b"DRB1")
+        f.write(b"DRB2")
         f.write(struct.pack("<6I", len(inv), len(edges), len(slat), len(strings), len(blob), len(rv) // 4))
         for arr in (nlat, nlon, slat, slon, col["a"], col["b"], col["ss"], col["ln"], col["nm"], col["rf"], col["ds"], col["tf"], col["tb"], rv, offs,
-                    col["sc"], col["fl"], col["cl"], col["sp"], col["la"]):
+                    col["sc"], col["fl"], col["cl"], col["sp"], col["la"], col["lm"]):
             f.write(arr.tobytes())
         f.write(bytes(blob))
     stats["nodes"], stats["edges"], stats["shape"] = len(inv), len(edges), len(slat)
@@ -432,15 +471,17 @@ def main(src, out, clip=True, overture=None):
             streets[(nm, round(mid[0] / 0.02), round(mid[1] / 0.02))].append((mid, e[3]["name_en"]))
     for (nm, _, _), v in streets.items():
         (la, lo), en = v[len(v) // 2]
-        places.append((nm, en, "street", la, lo, ""))
+        places.append((nm, en, "street", la, lo, "", ("", "", "")))
 
-    base = [(p[0], p[1], p[2], p[3], p[4], 6) for p in places]
+    base = [(p[0], p[1], p[2], p[3], p[4], (1 if p[2] != "parking" else 0) if p[5] == "auto" else 6, p[6]) for p in places]
     if overture:
         extra = [r for r in mp.load(overture, stats) if border.contains(r[3], r[4])]
         stats["overture_kept"] = len(extra)
+        if atp:
+            extra += [r for r in mp.load_atp(atp, stats) if border.contains(r[3], r[4])]
         base = mp.merge(base, extra, stats)
     seen, rows, feats = set(), [], []
-    for nm, en, kd, la, lo, weight in base:
+    for nm, en, kd, la, lo, weight, (ph, ln, oh) in base:
         nm = re.sub(r"\s+", " ", nm).strip()
         en = re.sub(r"\s+", " ", en).strip()
         ar = "" if kd in ("area", "block") else area_of(la, lo)
@@ -462,7 +503,9 @@ def main(src, out, clip=True, overture=None):
         en_out = " ".join(x for x in ((en if en != nm else ""), extra_names.strip()) if x)
         if kd not in ("street", "area", "block"):
             feats.append('{"type":"Feature","properties":{"i":%d,"n":%s,"k":"%s","w":%d},"geometry":{"type":"Point","coordinates":[%.6f,%.6f]}}' % (len(rows), json.dumps(nm, ensure_ascii=False), kd, weight, lo, la))
-        rows.append((nm, en_out, kd, ar, f"{la:.6f}", f"{lo:.6f}", str(weight)))
+        rows.append((nm, en_out, kd, ar, f"{la:.6f}", f"{lo:.6f}", str(weight), ph, ln, oh))
+        stats["with_phone"] += bool(ph)
+        stats["with_hours"] += bool(oh)
         stats["place_" + kd] += 1
     with open(f"{out}/places.tsv", "w", encoding="utf-8") as f:
         for r in rows:
@@ -473,10 +516,21 @@ def main(src, out, clip=True, overture=None):
     stats["places_with_area"] = sum(bool(r[3]) for r in rows)
     for k, v in addr.most_common(8):
         stats[k] = v
+    for k, v in camlim.items():
+        if k in cams and not cams[k][2]:
+            cams[k][2] = v
+    uniq = []
+    for la, lo, lm in cams.values():
+        if (not border or border.contains(la, lo)) and all(hav((la, lo), c[:2]) > 25 for c in uniq):
+            uniq.append((la, lo, lm))
+    with open(f"{out}/cameras.tsv", "w") as f:
+        for c in uniq:
+            f.write(f"{c[0]:.6f}\t{c[1]:.6f}\t{c[2]}\n")
+    stats["cameras"] = len(uniq)
     with open(f"{out}/signs.txt", "w", encoding="utf-8") as f:
         f.write("\n".join(sorted({e[3]["dest"] for e in edges if e[3]["dest"]})))
     print(json.dumps(stats, ensure_ascii=False, indent=1))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2], "--no-clip" not in sys.argv, next((a for a in sys.argv[3:] if not a.startswith("--")), None))
+    main(sys.argv[1], sys.argv[2], "--no-clip" not in sys.argv, *[a for a in sys.argv[3:] if not a.startswith("--")])

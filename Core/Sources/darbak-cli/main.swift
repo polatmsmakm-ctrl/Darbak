@@ -10,6 +10,7 @@ let index = PlaceIndex(tsv: try String(contentsOf: dir.appendingPathComponent("p
 print(String(format: "load %.2fs  edges %d  places %d", Date().timeIntervalSince(t0), graph.edgeCount, index.places.count))
 let router = Router(graph: graph)
 if args.count > 3, args[2] == "find" { find(index, Array(args[3...])); exit(0) }
+if args.count > 3, args[2] == "alt" { try alternatives(router, index, Array(args[3...])); exit(0) }
 if args.count > 3, args[2] == "wrong" { wrongTurns(router, index, count: Int(args[3])!); exit(0) }
 if args.count > 3, args[2] == "sweep" { sweep(router, index, count: Int(args[3])!); exit(0) }
 if args.count > 6, args[2] == "dump", let a = PlaceIndex.parseCoordinate(args[3]), let b = PlaceIndex.parseCoordinate(args[4]) { try dump(router, a, b, Double(args[5])!, Double(args[6])!); exit(0) }

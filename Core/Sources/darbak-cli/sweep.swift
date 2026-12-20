@@ -84,3 +84,16 @@ func wrongTurns(_ router: Router, _ index: PlaceIndex, count: Int) {
     dist.sort()
     print("wrong turns \(total): restart ok \(good), not detected in 300 m: \(missed), detected after median \(Int(dist[dist.count / 2])) m, p90 \(Int(dist[dist.count * 9 / 10])) m")
 }
+
+func alternatives(_ router: Router, _ index: PlaceIndex, _ names: [String]) throws {
+    var i = 0
+    while i + 1 < names.count {
+        let a = index.search(names[i], near: nil)[0], b = index.search(names[i + 1], near: nil)[0], t = Date()
+        let c = try router.choices(from: a.coord, to: b.coord)
+        print("\(a.name) -> \(b.name) (\(Int(Date().timeIntervalSince(t) * 1000)) ms)")
+        for x in c { print("   ", x.tag, Phrases.duration(x.route.duration), Phrases.distance(x.route.distance), "مفارق \(x.forks)", "عبر \(x.via)") }
+        let f = index.along(c[0].route, from: 1000, kind: "fuel", limit: 4)
+        print("    بنزين:", f.map { "\($0.place.name) \(Int($0.at))م" }.joined(separator: "، "))
+        i += 2
+    }
+}

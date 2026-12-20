@@ -98,6 +98,36 @@ final class MiniTests: XCTestCase {
         XCTAssertEqual(ix.search("جابريه ق3", near: nil).first?.name, "شارع 7")
     }
 
+    func testOpeningHours() {
+        let h = OpeningHours("Sa-Th 08:00-13:00,16:00-22:00; Fr 13:00-02:00")!
+        XCTAssertEqual(h.status(weekday: 0, minute: 9 * 60).text, "مفتوح، يسكّر 1 م")
+        XCTAssertEqual(h.status(weekday: 0, minute: 14 * 60).text, "مسكّر، يفتح 4 م")
+        XCTAssertEqual(h.status(weekday: 4, minute: 23 * 60).text, "مسكّر، يفتح باجر 1 م")
+        XCTAssertTrue(h.status(weekday: 6, minute: 60).open)   // فجر السبت، من دوام الجمعة
+        XCTAssertFalse(h.status(weekday: 6, minute: 150).open)
+        XCTAssertTrue(OpeningHours("24/7")!.status(weekday: 2, minute: 5).open)
+        XCTAssertEqual(OpeningHours("Mo-Su 08:00-24:00")!.status(weekday: 2, minute: 600).text, "مفتوح، يسكّر 12 ص")
+        XCTAssertNil(OpeningHours("sunrise-sunset"))
+        XCTAssertNil(OpeningHours("by appointment"))
+    }
+
+    func testCameraWarning() throws {
+        let r = try router.route(from: start, to: ahead, heading: 0)
+        let nav = Navigator(route: r, cameras: [SpeedCamera(coord: Coord(29.325, 47.95008), limit: 100), SpeedCamera(coord: Coord(29.325, 47.96), limit: 80)])
+        var said: [String] = []
+        for d in stride(from: 0.0, to: r.distance, by: 20) { if let s = nav.advance(to: d, speed: 20).say, s.contains("كاميرا") { said.append(s) } }
+        XCTAssertEqual(said, ["انتبه، كاميرا سرعة قدامك، الحد 100"])
+    }
+
+    func testAlongRoute() throws {
+        let r = try router.route(from: start, to: ahead, heading: 0)
+        let ix = PlaceIndex(tsv: "قريب\t\tfuel\t\t29.32\t47.951\t5\t+96522222222\t\t24/7\nوراي\t\tfuel\t\t29.3015\t47.95\t5\nبعيد\t\tfuel\t\t29.32\t47.97\t5\n")
+        let a = ix.along(r, from: 500, kind: "fuel")
+        XCTAssertEqual(a.map(\.place.name), ["قريب"])
+        XCTAssertEqual(a.first?.place.phone, "+96522222222")
+        XCTAssertEqual(a.first?.place.hours, "24/7")
+    }
+
     func testCrossLanguageSearch() {
         let t = "Starbucks\t\tcafe\tالسالمية\t29.33\t48.07\t8\nCaribou Coffee\t\tcafe\tالسرة\t29.31\t48.0\t8\nمشماش\t\trestaurant\tالعارضية\t29.29\t47.9\t8\nCinnabon\t\tcafe\tالري\t29.30\t47.93\t8\n"
         let ix = PlaceIndex(tsv: t)

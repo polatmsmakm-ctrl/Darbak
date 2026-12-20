@@ -41,10 +41,14 @@ jobs:
       - name: Download Overture places
         if: steps.ov.outputs.cache-hit != 'true'
         run: overturemaps download --bbox=46.5,28.5,48.7,30.15 -f geojsonseq --type=place -o overture.geojsonl
+      - name: Brand stores (All The Places)
+        run: |
+          git fetch -q --depth 1 origin ci-basemap
+          git show FETCH_HEAD:atp.geojsonl > atp.geojsonl
       - name: Build
         run: |
           mkdir -p out
-          python3 tools/build_data.py box.osm.pbf out overture.geojsonl | tee out/stats.json
+          python3 tools/build_data.py box.osm.pbf out overture.geojsonl atp.geojsonl | tee out/stats.json
           date -u +%F > out/date.txt
           ls -l out
       - name: Publish to ci-data branch

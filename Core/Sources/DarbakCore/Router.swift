@@ -81,6 +81,27 @@ public struct Route: Sendable {
         return out
     }
 
+    /// أقرب موقع على المسار لنقطة
+    public func offset(of p: Coord, from start: Double = 0) -> (at: Double, dist: Double) {
+        var best = (at: 0.0, dist: Double.infinity)
+        let k = cos(p.lat * .pi / 180)
+        var i = index(at: start)
+        while i + 1 < points.count {
+            let a = points[i], b = points[i + 1]
+            // استبعاد سريع للقطع البعيدة
+            let far = max(abs(a.lat - p.lat), abs(a.lon - p.lon) * k) * Geo.mPerDeg - (cumulative[i + 1] - cumulative[i])
+            if far < best.dist {
+                let q = Geo.project(p, a, b)
+                if q.dist < best.dist { best = (cumulative[i] + q.t * (cumulative[i + 1] - cumulative[i]), q.dist) }
+            }
+            i += 1
+        }
+        return best
+    }
+
+    /// عدد المفارق اللي لازم السايق ينتبه لها
+    public var decisions: Int { maneuvers.filter { $0.isFork && !$0.silent }.count }
+
     public func leg(at d: Double) -> Int {
         var lo = 0, hi = legStart.count - 1
         while lo < hi {
@@ -99,6 +120,24 @@ public struct Route: Sendable {
     }
 }
 
+public struct RouteOptions: Sendable, Equatable {
+    public var avoidHighways = false
+    /// أقل مفارق ومخارج حتى لو أطول شوي
+    public var easy = false
+    var discouraged: Set<UInt32> = []
+    public init(avoidHighways: Bool = false, easy: Bool = false) { self.avoidHighways = avoidHighways; self.easy = easy }
+}
+
+public struct RouteChoice: Sendable, Identifiable {
+    public enum Tag: Sendable { case fastest, easiest, other }
+    public let id: Int
+    public let route: Route
+    public let tag: Tag
+    /// الشارع الرئيسي بالمسار
+    public let via: String
+    public var forks: Int { route.decisions }
+}
+
 public final class Router: @unchecked Sendable {
     public let graph: RoadGraph
     public init(graph: RoadGraph) { self.graph = graph }
@@ -110,11 +149,17 @@ public final class Router: @unchecked Sendable {
         return meters / (Double(max(8, graph.speed[e])) / 3.6)
     }
 
+    private func turnCost(_ u: UInt32, _ d: UInt32, _ a: Double, choices: Int) -> Double {
+        guard choices > 1 else { return d == u ^ 1 ? 25 : 0 }
+        let t = abs(a) > 150 ? 18.0 : (a < -50 ? 8 : (a > 50 ? 4 : 0))
+        return t + (graph.cls[graph.edge(u)] > 1 && !graph.has(u, RoadGraph.Flags.link) ? 1 : 0)
+    }
+
     private func penalty(_ d: UInt32) -> Double { graph.has(d, RoadGraph.Flags.isPrivate) ? 6 : 1 }
 
     /// heading: اتجاه السيارة إذا كانت تمشي، عشان ما يبدأ المسار عكس السير.
     /// leaving: حواف المسار القديم اللي تأكدنا إن السيارة مو عليها (فوّت المخرج مثلاً)
-    public func route(from a: Coord, to b: Coord, heading: Double? = nil, leaving: Set<UInt32> = []) throws -> Route {
+    public func route(from a: Coord, to b: Coord, heading: Double? = nil, leaving: Set<UInt32> = [], options: RouteOptions = RouteOptions()) throws -> Route {
         guard let goal = graph.snap(b, avoidHighways: true) else { throw RouteError.noRoadNearby }
         var starts: [(snap: RoadGraph.Snap, d: UInt32, extra: Double)] = []
         let near = graph.nearby(a, radius: 45, limit: heading == nil ? 1 : 10)
@@ -136,7 +181,41 @@ public final class Router: @unchecked Sendable {
                 starts.append((s, d, extra))
             }
         }
-        return try search(starts, goal, moving: heading != nil)
+        return try search(starts, goal, moving: heading != nil, options)
+    }
+
+    /// الأسرع، والأسهل (أقل مفارق)، وبديل مختلف إذا موجود
+    public func choices(from a: Coord, to b: Coord, heading: Double? = nil, options: RouteOptions = RouteOptions()) throws -> [RouteChoice] {
+        let best = try route(from: a, to: b, heading: heading, options: options)
+        var list: [(Route, RouteChoice.Tag)] = [(best, .fastest)]
+        func add(_ r: Route?, _ tag: RouteChoice.Tag, slower: Double, shared: Double) {
+            guard let r, r.duration <= best.duration * slower + 120, list.allSatisfy({ overlap(r, $0.0) < shared }) else { return }
+            list.append((r, tag))
+        }
+        if best.decisions > 1 {
+            var o = options; o.easy = true
+            let easy = try? route(from: a, to: b, heading: heading, options: o)
+            if let easy, easy.decisions < best.decisions { add(easy, .easiest, slower: 1.35, shared: 0.97) }
+        }
+        var o = options
+        o.discouraged = Set(best.legs.map { $0 >> 1 })
+        add(try? route(from: a, to: b, heading: heading, options: o), .other, slower: 1.35, shared: 0.75)
+        return list.enumerated().map { i, x in RouteChoice(id: i, route: x.0, tag: x.1, via: mainRoad(x.0)) }
+    }
+
+    private func overlap(_ a: Route, _ b: Route) -> Double {
+        let s = Set(b.legs.map { $0 >> 1 })
+        var same = 0.0, all = 0.0
+        for d in a.legs { let l = Double(graph.length[graph.edge(d)]); all += l; if s.contains(d >> 1) { same += l } }
+        return all > 0 ? same / all : 1
+    }
+
+    private func mainRoad(_ r: Route) -> String {
+        var by: [String: Double] = [:]
+        for d in r.legs where !graph.name(d).isEmpty {
+            by[graph.name(d), default: 0] += Double(graph.length[graph.edge(d)]) * (graph.cls[graph.edge(d)] < 3 ? 1.5 : 1)
+        }
+        return by.max { $0.value < $1.value }?.key ?? ""
     }
 
     /// اتجاه الحافة عند مسافة (المسافة محسوبة من بداية الرسم الأصلي)
@@ -147,7 +226,7 @@ public final class Router: @unchecked Sendable {
         return graph.reversed(d) ? (h + 180).truncatingRemainder(dividingBy: 360) : h
     }
 
-    private func search(_ starts: [(snap: RoadGraph.Snap, d: UInt32, extra: Double)], _ goal: RoadGraph.Snap, moving: Bool) throws -> Route {
+    private func search(_ starts: [(snap: RoadGraph.Snap, d: UInt32, extra: Double)], _ goal: RoadGraph.Snap, moving: Bool, _ opt: RouteOptions) throws -> Route {
         let g = graph, states = g.edgeCount * 2
         var cost = [Float](repeating: .infinity, count: states)
         var prev = [UInt32](repeating: .max, count: states)
@@ -195,23 +274,24 @@ public final class Router: @unchecked Sendable {
                 if d == u ^ 1 {
                     if options > 0 { continue }
                 } else if !g.canTurn(u, d) { continue }
-                var t = 0.0
-                if out.count > 1 {
-                    let a = Geo.turn(from: inB, to: g.startBearing(d))
-                    if abs(a) > 150 { t = 18 }
-                    else if a < -50 { t = 8 }
-                    else if a > 50 { t = 4 }
-                    if rushed, abs(a) > 30 { t += 120 }
-                    if g.cls[g.edge(u)] > 1 && g.flags[g.edge(u)] & RoadGraph.Flags.link == 0 { t += 1 }
-                } else if d == u ^ 1 { t = 25 }
+                let a = out.count > 1 ? Geo.turn(from: inB, to: g.startBearing(d)) : 0
+                var t = turnCost(u, d, a, choices: out.count)
+                if rushed, abs(a) > 30 { t += 120 }
                 let e = g.edge(d)
+                if opt.easy, out.count > 1 {
+                    if g.flags[e] & RoadGraph.Flags.link != 0 { t += 45 }
+                    else if g.flags[g.edge(u)] & RoadGraph.Flags.link != 0 { t += 20 }
+                }
                 if e == goal.edge {
                     let part = g.reversed(d) ? Double(g.length[e]) - goal.along : goal.along
                     let c = cu + Float(t + seconds(d, part))
                     if c < best { best = c; bestPrev = u; bestDir = d; bestDirect = -1 }
                 }
                 if done[Int(d)] { continue }
-                let c = cu + Float(t + seconds(d, Double(g.length[e])) * penalty(d))
+                var k = penalty(d)
+                if opt.avoidHighways, g.cls[e] <= 1 { k *= 4 }
+                if !opt.discouraged.isEmpty, opt.discouraged.contains(UInt32(e)) { k *= 1.45 }
+                let c = cu + Float(t + seconds(d, Double(g.length[e])) * k)
                 if c < cost[Int(d)] {
                     cost[Int(d)] = c; prev[Int(d)] = u
                     startOf[d] = nil
@@ -265,7 +345,12 @@ public final class Router: @unchecked Sendable {
                 }
                 pts.append(p); cum.append(total)
             }
-            times.append(seconds(d, total - l0))
+            var wait = 0.0
+            if i > 0 {
+                let u = legs[i - 1], n = graph.leaving(graph.head(u)).count
+                wait = turnCost(u, d, n > 1 ? Geo.turn(from: graph.endBearing(u), to: graph.startBearing(d)) : 0, choices: n)
+            }
+            times.append(seconds(d, total - l0) + wait)
         }
         if pts.count == 1 { pts.append(pts[0]); cum.append(total) }
         // وقت واقعي: الإشارات واللفات داخل المناطق

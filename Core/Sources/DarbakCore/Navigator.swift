@@ -16,6 +16,32 @@ public struct NavSnapshot: Sendable {
     public let offRoute: Bool
     public let arrived: Bool
     public let say: String?
+    /// أقرب كاميرا سرعة قدام
+    public let camera: (distance: Double, limit: Int)?
+}
+
+public struct SpeedCamera: Sendable {
+    public let coord: Coord
+    public let limit: Int
+    public init(coord: Coord, limit: Int) { self.coord = coord; self.limit = limit }
+
+    public static func load(tsv: String) -> [SpeedCamera] {
+        tsv.split(separator: "\n").compactMap { l in
+            let f = l.split(separator: "\t")
+            guard f.count == 3, let a = Double(f[0]), let b = Double(f[1]) else { return nil }
+            return SpeedCamera(coord: Coord(a, b), limit: Int(f[2]) ?? 0)
+        }
+    }
+
+    /// الكاميرات اللي على المسار، مرتبة
+    static func along(_ r: Route, _ all: [SpeedCamera]) -> [(at: Double, limit: Int)] {
+        var out: [(at: Double, limit: Int)] = []
+        for c in all {
+            let h = r.offset(of: c.coord)
+            if h.dist < 24 { out.append((h.at, c.limit)) }
+        }
+        return out.sorted { $0.at < $1.at }
+    }
 }
 
 /// يتابع السيارة على المسار ويقرر متى يتكلم ومتى يعيد الحساب.
@@ -27,7 +53,13 @@ public final class Navigator {
     private var stage: [Int: Int] = [:]
     private var started = false
 
-    public init(route: Route) { self.route = route }
+    private let cameras: [(at: Double, limit: Int)]
+    private var warned = -1
+
+    public init(route: Route, cameras: [SpeedCamera] = []) {
+        self.route = route
+        self.cameras = SpeedCamera.along(route, cameras)
+    }
 
     /// speed بالمتر/ثانية، heading سالب إذا غير معروف
     public func update(_ p: Coord, speed: Double, heading: Double, accuracy: Double) -> NavSnapshot {
@@ -87,10 +119,16 @@ public final class Navigator {
         let arrived = left < 22
         var say: String?
         if !off { say = announce(k, dk, after, speed, arrived) }
+        let ci = cameras.firstIndex { $0.at > progress - 5 && $0.at < progress + 1200 }
+        if let ci, !off, say == nil, ci > warned, cameras[ci].at - progress < max(300, speed * 18) {
+            warned = ci
+            let l = cameras[ci].limit
+            say = "انتبه، كاميرا سرعة قدامك" + (l > 0 ? "، الحد \(l)" : "")
+        }
         return NavSnapshot(progress: progress, point: route.coord(at: progress), bearing: route.bearing(at: progress + 4),
                            next: i.map { ms[$0] }, distanceToNext: i.map { ms[$0].at - progress } ?? 0,
                            nextSpoken: k.map { ms[$0] }, distanceToSpoken: dk, after: after, remaining: left,
-                           remainingTime: route.remainingTime(from: progress), offRoute: off, arrived: arrived, say: say)
+                           remainingTime: route.remainingTime(from: progress), offRoute: off, arrived: arrived, say: say, camera: ci.map { (max(0, cameras[$0].at - progress), cameras[$0].limit) })
     }
 
     private func announce(_ k: Int?, _ d: Double, _ after: Maneuver?, _ speed: Double, _ arrived: Bool) -> String? {
