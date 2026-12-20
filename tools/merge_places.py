@@ -257,8 +257,19 @@ def merge(osm_rows, extra, stats):
             same = [o for k, o in marks if w <= k]
         return bool(same) and all(meters((r[3], r[4]), (o[3], o[4])) > 700 for o in same)
 
+    # نفس المستشفى أو المجمع مكرر بأماكن: المكان اللي عليه أغلب النسخ هو الصح
+    big = [(words(r[0], r[1]), r) for r in list(osm_rows) + extra if r[2] in ("mall", "hospital")]
+
+    def lonely(r):
+        w = words(r[0])
+        if r[2] not in ("mall", "hospital") or r[5] >= 9 or not w - GENERIC - {"مستشفي"}:
+            return False
+        same = [o for k, o in big if o[2] == r[2] and w <= k]
+        close = sum(meters((r[3], r[4]), (o[3], o[4])) < 1200 for o in same)
+        return len(same) >= 4 and close * 4 <= len(same)
+
     before = len(extra)
-    extra = [r for r in extra if not misplaced(r)]
+    extra = [r for r in extra if not misplaced(r) and not lonely(r)]
     stats["drop_misplaced"] = before - len(extra)
     for r in sorted(extra, key=lambda x: (-x[5], not x[6][2])):
         add(r, True)
