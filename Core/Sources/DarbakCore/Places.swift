@@ -15,26 +15,31 @@ public struct Place: Identifiable, Hashable, Codable, Sendable {
 public final class PlaceIndex: @unchecked Sendable {
     public let places: [Place]
     private let keys: [[[UInt8]]]   // كلمات الاسم
+    private let sounds: [[[UInt8]]] // هيكل نطق الاسم، يربط "ستاربكس" بـ Starbucks
+    private let weight: [Double]
     private let extra: [[[UInt8]]]  // المنطقة والإنجليزي والتصنيف
 
     public static let kindNames: [String: String] = [
         "area": "منطقة", "block": "قطعة", "street": "شارع", "mosque": "مسجد", "fuel": "محطة بنزين", "hospital": "مستشفى",
         "clinic": "عيادة", "pharmacy": "صيدلية", "restaurant": "مطعم", "cafe": "كوفي قهوة", "school": "مدرسة", "university": "جامعة كلية",
-        "bank": "بنك", "police": "مخفر شرطة", "parking": "مواقف", "mall": "مجمع مول", "market": "جمعية سوبرماركت بقالة", "car": "سيارات كراج",
+        "bank": "بنك", "police": "مخفر شرطة", "parking": "مواقف", "mall": "مجمع مول", "market": "سوبرماركت بقالة تموينات", "coop": "جمعية تعاونية سوق مركزي", "car": "سيارات كراج",
         "shop": "محل", "hotel": "فندق", "park": "حديقة", "sport": "نادي ملعب", "beach": "شاطئ بحر", "airport": "مطار", "fun": "ترفيه",
         "gov": "جهة حكومية", "place": "مكان", "pin": "موقع على الخريطة",
     ]
 
     public init(tsv: String) {
-        var p: [Place] = [], k: [[[UInt8]]] = [], x: [[[UInt8]]] = []
+        var p: [Place] = [], k: [[[UInt8]]] = [], x: [[[UInt8]]] = [], s: [[[UInt8]]] = [], wt: [Double] = []
         for line in tsv.split(separator: "\n") {
             let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-            guard f.count == 6, let la = Double(f[4]), let lo = Double(f[5]) else { continue }
+            guard f.count >= 6, let la = Double(f[4]), let lo = Double(f[5]) else { continue }
             p.append(Place(name: f[0], english: f[1], kind: f[2], area: f[3], coord: Coord(la, lo)))
-            k.append(Self.words(f[0]) + Self.words(f[1]))
+            let w = Self.words(f[0]) + Self.words(f[1])
+            k.append(w)
+            s.append(w.map(Self.sound))
+            wt.append(f.count > 6 ? Double(f[6]) ?? 5 : 5)
             x.append(Self.words(f[3]) + Self.words(Self.kindNames[f[2]] ?? ""))
         }
-        places = p; keys = k; extra = x
+        places = p; keys = k; extra = x; sounds = s; weight = wt
     }
 
     /// توحيد الكتابة العربية: الهمزات والتاء المربوطة والتشكيل و"ال" التعريف
@@ -72,6 +77,47 @@ public final class PlaceIndex: @unchecked Sendable {
         }
     }
 
+    /// الحروف الساكنة بصوت موحّد بين العربي والإنجليزي: ستاربكس = starbucks = strbks
+    static func sound(_ word: [UInt8]) -> [UInt8] {
+        let u = Array(String(decoding: word, as: UTF8.self).unicodeScalars)
+        var out: [UInt8] = [], i = 0
+        func put(_ c: Character) {
+            let b = c.asciiValue!
+            if out.last != b { out.append(b) }
+        }
+        while i < u.count {
+            let c = u[i], n: Unicode.Scalar = i + 1 < u.count ? u[i + 1] : " "
+            i += 1
+            switch c {
+            case "ب", "پ", "b": put("b")
+            case "p": if n == "h" { put("f"); i += 1 } else { put("b") }
+            case "ت": if n == "ش" { put("$"); i += 1 } else { put("t") }
+            case "ط", "t": put("t")
+            case "ج", "غ", "گ", "g", "j": put("j")
+            case "ك", "ق", "q": put("k")
+            case "k": if n == "h" { put("x"); i += 1 } else { put("k") }
+            case "c":
+                if n == "h" { put("$"); i += 1 } else if n == "e" || n == "i" || n == "y" { put("s") } else { put("k") }
+            case "ف", "ڤ", "f", "v": put("f")
+            case "د", "ض", "ذ", "d": put("d")
+            case "س", "ص", "ز", "ظ", "ث", "z": put("s")
+            case "s": if n == "h" { put("$"); i += 1 } else { put("s") }
+            case "ش": put("$")
+            case "خ": put("x")
+            case "x": put("k"); put("s")
+            case "ر", "r": put("r")
+            case "ل", "l": put("l")
+            case "م", "m": put("m")
+            case "ن", "n": put("n")
+            case "0"..."9": out.append(UInt8(c.value))
+            default: break
+            }
+        }
+        return out
+    }
+
+    private static func isArabic(_ w: [UInt8]) -> Bool { (w.first ?? 0) >= 0xD8 }
+
     public static func parseCoordinate(_ s: String) -> Coord? {
         let n = s.split(whereSeparator: { !"0123456789.".contains($0) }).compactMap { Double($0) }
         guard n.count == 2, (28.4...30.2).contains(n[0]), (46.4...48.8).contains(n[1]) else { return nil }
@@ -108,13 +154,14 @@ public final class PlaceIndex: @unchecked Sendable {
             return (1..<w.count).contains { w[$0 - 1] == p.0 && w[$0].starts(with: p.1) && (w[$0].count == p.1.count || w[$0][p.1.count] > 57) }
         }
         var hits: [(Double, Int)] = []
+        let qSounds = qs.map(Self.sound)
         for i in places.indices {
             var score = 0.0, ok = true
             for p in pairs {
                 if adjacent(keys[i], p) { score += 14 } else if adjacent(extra[i], p) { score += 6 } else { ok = false; break }
             }
             guard ok else { continue }
-            for w in qs {
+            for (qi, w) in qs.enumerated() {
                 var best = 0.0
                 for (j, k) in keys[i].enumerated() where k.count >= w.count && k.starts(with: w) {
                     best = max(best, (k.count == w.count ? 10 : 6) + (j == 0 ? 2 : 0))
@@ -122,12 +169,21 @@ public final class PlaceIndex: @unchecked Sendable {
                 if best == 0 {
                     for k in extra[i] where k.count >= w.count && k.starts(with: w) { best = max(best, k.count == w.count ? 4 : 2) }
                 }
+                if best == 0, qSounds[qi].count >= 3 {
+                    // نفس النطق بلغة ثانية
+                    let a = Self.isArabic(w), q = qSounds[qi]
+                    for (j, k) in keys[i].enumerated() where Self.isArabic(k) != a && sounds[i][j].starts(with: q) && sounds[i][j].count - q.count <= 1 {
+                        best = max(best, sounds[i][j].count == q.count ? 7 : 4)
+                    }
+                }
                 if best == 0 { ok = false; break }
                 score += best
             }
             guard ok else { continue }
             score -= Double(max(0, keys[i].count - qs.count - pairs.count * 2)) * 0.5
+            score += weight[i] * 0.15
             switch places[i].kind {
+            case "coop": score += 1
             case "area": score += 5
             case "block": score += 1.5
             case "mall", "hospital", "airport", "university": score += 2.5

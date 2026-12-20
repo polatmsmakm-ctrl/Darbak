@@ -13,7 +13,8 @@ final class MapController: NSObject {
 
     let view: MLNMapView
     var onLongPress: ((Coord) -> Void)?
-    var onTap: (() -> Void)?
+    /// رقم المكان المضغوط بالفهرس، أو nil إذا ضغط على فراغ
+    var onTap: ((Int?) -> Void)?
     var onUserMoved: (() -> Void)?
     var onHeading: ((Double) -> Void)?
 
@@ -38,7 +39,7 @@ final class MapController: NSObject {
         let press = UILongPressGestureRecognizer(target: self, action: #selector(longPress))
         press.minimumPressDuration = 0.45
         view.addGestureRecognizer(press)
-        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         for g in view.gestureRecognizers ?? [] {
             if let t = g as? UITapGestureRecognizer, t.numberOfTapsRequired == 2 { tap.require(toFail: t) }
         }
@@ -157,7 +158,37 @@ final class MapController: NSObject {
         onLongPress?(Coord(c.latitude, c.longitude))
     }
 
-    @objc private func tapped() { onTap?() }
+    @objc private func tapped(_ g: UITapGestureRecognizer) {
+        let p = g.location(in: view), r = CGRect(x: p.x - 16, y: p.y - 16, width: 32, height: 32)
+        let hit = view.visibleFeatures(in: r, styleLayerIdentifiers: ["poi-a", "poi-b"]).min {
+            let a = view.convert($0.coordinate, toPointTo: view), b = view.convert($1.coordinate, toPointTo: view)
+            return hypot(a.x - p.x, a.y - p.y) < hypot(b.x - p.x, b.y - p.y)
+        }
+        onTap?((hit?.attribute(forKey: "i") as? NSNumber)?.intValue)
+    }
+
+    private func poiImage(_ kind: String) -> UIImage {
+        let color: UIColor
+        switch kind {
+        case "restaurant", "cafe": color = UIColor(red: 0.85, green: 0.47, blue: 0.17, alpha: 1)
+        case "coop", "market", "mall", "shop": color = UIColor(red: 0.18, green: 0.5, blue: 0.82, alpha: 1)
+        case "hospital", "clinic", "pharmacy": color = UIColor(red: 0.82, green: 0.29, blue: 0.36, alpha: 1)
+        case "mosque": color = UIColor(red: 0.18, green: 0.55, blue: 0.34, alpha: 1)
+        case "fuel", "car", "parking": color = UIColor(red: 0.42, green: 0.37, blue: 0.66, alpha: 1)
+        case "park", "beach", "sport": color = UIColor(red: 0.29, green: 0.6, blue: 0.29, alpha: 1)
+        default: color = UIColor(red: 0.48, green: 0.5, blue: 0.53, alpha: 1)
+        }
+        return UIGraphicsImageRenderer(size: CGSize(width: 22, height: 22)).image { _ in
+            let o = UIBezierPath(ovalIn: CGRect(x: 1, y: 1, width: 20, height: 20))
+            color.setFill(); o.fill()
+            UIColor.white.setStroke(); o.lineWidth = 1.2; o.stroke()
+            let cfg = UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+            if let s = UIImage(systemName: Place.icons[kind] ?? "mappin", withConfiguration: cfg)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
+                let k = min(1, 13 / max(s.size.width, s.size.height)), w = s.size.width * k, h = s.size.height * k
+                s.draw(in: CGRect(x: 11 - w / 2, y: 11 - h / 2, width: w, height: h))
+            }
+        }
+    }
 
     // MARK: الصور
 
@@ -193,6 +224,8 @@ extension MapController: MLNMapViewDelegate {
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
         style.setImage(puckImage(), forName: "puck")
         style.setImage(pinImage(), forName: "pin")
+        for k in PlaceIndex.kindNames.keys { style.setImage(poiImage(k), forName: "poi-" + k) }
+        if let u = Bundle.main.url(forResource: "poi", withExtension: "geojson") { (style.source(withIdentifier: "places") as? MLNShapeSource)?.url = u }
         ready = true
         for (k, v) in shapes { (style.source(withIdentifier: k) as? MLNShapeSource)?.shape = v }
         apply(lineWidth: lineWidth, branches: branchesVisible)

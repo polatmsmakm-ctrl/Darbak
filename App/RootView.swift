@@ -166,13 +166,13 @@ extension Place {
     static let icons: [String: String] = [
         "area": "map", "block": "square.grid.2x2", "street": "road.lanes", "mosque": "moon.stars", "fuel": "fuelpump", "hospital": "cross.case", "clinic": "stethoscope",
         "pharmacy": "pills", "restaurant": "fork.knife", "cafe": "cup.and.saucer", "school": "graduationcap", "university": "building.columns",
-        "bank": "creditcard", "police": "shield", "parking": "parkingsign", "mall": "bag", "market": "cart", "car": "wrench.and.screwdriver",
+        "bank": "creditcard", "police": "shield", "parking": "parkingsign", "mall": "bag", "market": "cart", "coop": "basket", "car": "wrench.and.screwdriver",
         "shop": "storefront", "hotel": "bed.double", "park": "tree", "sport": "sportscourt", "beach": "beach.umbrella", "airport": "airplane",
         "fun": "ticket", "gov": "building.2", "pin": "mappin", "me": "location.fill",
     ]
     var icon: String { Self.icons[kind] ?? "mappin" }
 
-    static let labels: [String: String] = ["university": "جامعة", "cafe": "كوفي", "fuel": "محطة بنزين", "clinic": "عيادة", "mall": "مجمع", "market": "بقالة وسوبرماركت",
+    static let labels: [String: String] = ["university": "جامعة", "cafe": "كوفي", "fuel": "محطة بنزين", "clinic": "عيادة", "mall": "مجمع", "market": "بقالة وسوبرماركت", "coop": "جمعية تعاونية",
                                            "car": "سيارات", "police": "أمن وطوارئ", "sport": "رياضة", "beach": "شاطئ", "pin": ""]
 
     func subtitle(from c: Coord?) -> String {

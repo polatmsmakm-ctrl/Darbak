@@ -47,9 +47,10 @@ final class AppModel: NSObject, ObservableObject {
         guard !started else { return }
         started = true
         map.onLongPress = { [weak self] c in self?.dropPin(c) }
-        map.onTap = { [weak self] in
-            guard let self, self.phase == .browse, self.selected != nil else { return }
-            self.deselect()
+        map.onTap = { [weak self] i in
+            guard let self, self.phase == .browse else { return }
+            if let i, let ix = self.index, ix.places.indices.contains(i) { self.select(ix.places[i], fly: false) }
+            else if self.selected != nil { self.deselect() }
         }
         map.onUserMoved = { [weak self] in if self?.phase == .navigating { self?.following = false } }
         map.apply(lineWidth: prefs.lineWidth, branches: prefs.showBranches)
@@ -106,12 +107,12 @@ final class AppModel: NSObject, ObservableObject {
         else { message = location.coord == nil ? "لسه ما لقينا موقعك." : "موقعك الحالي خارج الكويت." }
     }
 
-    func select(_ p: Place, remember: Bool = true) {
+    func select(_ p: Place, remember: Bool = true, fly: Bool = true) {
         selected = p
         if remember { saved.remember(p) }
         map.setPin(p.coord)
         map.setBottomMargin(200)
-        map.fly(to: p.coord, zoom: p.kind == "area" ? 13.5 : 16, bottom: 220)
+        if fly { map.fly(to: p.coord, zoom: p.kind == "area" ? 13.5 : 16.5, bottom: 220) }
     }
 
     func dropPin(_ c: Coord) {

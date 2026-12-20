@@ -14,7 +14,7 @@ struct SearchView: View {
     @State private var searched = false
     @FocusState private var focused: Bool
 
-    private let categories = [("fuel", "بنزين"), ("mosque", "مساجد"), ("pharmacy", "صيدليات"), ("cafe", "كوفي"), ("restaurant", "مطاعم"),
+    private let categories = [("restaurant", "مطاعم"), ("cafe", "كوفي"), ("coop", "جمعيات"), ("fuel", "بنزين"), ("mosque", "مساجد"), ("pharmacy", "صيدليات"),
                               ("hospital", "مستشفيات"), ("market", "بقالات"), ("mall", "مجمعات"), ("bank", "بنوك")]
 
     private var near: Coord { model.location.coord.flatMap { model.inKuwait($0) ? $0 : nil } ?? model.map.center }
@@ -30,7 +30,7 @@ struct SearchView: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(categories, id: \.0) { k, name in
-                                    Button { results = model.index?.nearest(kind: k, to: near) ?? [] } label: {
+                                    Button { results = model.index?.nearest(kind: k, to: near, limit: 80) ?? [] } label: {
                                         Label(name, systemImage: Place.icons[k] ?? "mappin").font(.subheadline.weight(.medium)).padding(.horizontal, 12).frame(height: 44)
                                             .background(Color.secondary.opacity(0.12), in: Capsule())
                                     }
@@ -151,9 +151,9 @@ struct SettingsView: View {
                     place("الدوام", saved.work, .work) { saved.work = nil }
                 }
                 Section {
-                    Text("الشوارع والأماكن من OpenStreetMap ومساهميه، والخريطة من OpenFreeMap وOpenMapTiles. المسارات تنحسب داخل جهازك. بس رسم الخريطة ينزل من النت حسب المنطقة اللي تشوفها.")
+                    Text("الشوارع والأماكن من OpenStreetMap ومساهميه (ODbL)، ومحلات إضافية من Overture Maps Foundation: ميتا ومايكروسوفت (CDLA-Permissive-2.0) وFoursquare (Apache 2.0)، بعد تنظيفها ودمجها. الخريطة من OpenFreeMap وOpenMapTiles. المسارات تنحسب داخل جهازك. بس رسم الخريطة ينزل من النت حسب المنطقة اللي تشوفها.")
                         .font(.footnote).foregroundStyle(.secondary)
-                    Text("اتبع اللوحات والطريق قدامك دايماً، لأن بيانات الخريطة ممكن تكون قديمة ببعض الأماكن.").font(.footnote).foregroundStyle(.secondary)
+                    Text("اتبع اللوحات والطريق قدامك دايماً، لأن بيانات الخريطة ممكن تكون قديمة ببعض الأماكن، وبعض المحلات ممكن تكون سكّرت أو انتقلت.").font(.footnote).foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("الإعدادات").navigationBarTitleDisplayMode(.inline)

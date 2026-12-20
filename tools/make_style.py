@@ -106,7 +106,15 @@ def style(p):
     L.append(dict(id="forks", type="circle", source="forks", minzoom=13, paint={"circle-color": p["dot"], "circle-radius": 4.5, "circle-stroke-color": p["route"], "circle-stroke-width": 2.5}))
 
     text("label-water", "water_name", 13, ["has", "name"], "watertext", "Noto Sans Italic")
-    text("label-poi", "poi", 11, ["all", ["has", "name"], ["<=", ["coalesce", ["get", "rank"], 99], 25]], "sub", minzoom=16)
+    kinds_color = ["match", ["get", "k"], ["restaurant", "cafe"], "#D9772B", ["coop", "market", "mall", "shop"], "#2F7FD0", ["hospital", "clinic", "pharmacy"], "#D1495B",
+                   ["mosque"], "#2E8B57", ["fuel", "car", "parking"], "#6B5FA8", ["park", "beach", "sport"], "#4A9A4A", "#7A7F88"]
+    # الأهم يظهر أول، والباقي كل ما قرّبت
+    for z, mz, f in (("a", 14.5, ["in", ["get", "k"], ["literal", ["coop", "hospital", "mall", "airport", "university"]]]),
+                     ("b", 16, ["!", ["in", ["get", "k"], ["literal", ["coop", "hospital", "mall", "airport", "university"]]]])):
+        L.append({"id": f"poi-{z}", "type": "symbol", "source": "places", "minzoom": mz, "filter": f,
+                  "layout": {"icon-image": ["concat", "poi-", ["get", "k"]], "icon-size": 1, "icon-allow-overlap": False, "text-field": ["get", "n"], "text-font": ["Noto Sans Regular"],
+                             "text-size": 11, "text-max-width": 9, "text-anchor": "top", "text-offset": [0, 1.0], "text-optional": True, "symbol-sort-key": ["-", 10, ["get", "w"]]},
+                  "paint": {"text-color": kinds_color, **halo}})
     text("label-block", "place", 12, ["in", ["get", "class"], ["literal", ["neighbourhood", "quarter", "hamlet", "isolated_dwelling"]]], "sub", minzoom=13.5)
     text("label-suburb", "place", ["interpolate", ["linear"], ["zoom"], 10, 11, 14, 15], ["in", ["get", "class"], ["literal", ["suburb", "village"]]], "text", "Noto Sans Bold", 10.5)
     text("label-town", "place", ["interpolate", ["linear"], ["zoom"], 7, 12, 13, 18], ["in", ["get", "class"], ["literal", ["town", "city"]]], "text", "Noto Sans Bold", 6, 14.5)
@@ -119,7 +127,7 @@ def style(p):
     return {"version": 8, "name": "Darbak", "center": [47.98, 29.34], "zoom": 10,
             "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
             "sources": {"osm": {"type": "vector", "url": "https://tiles.openfreemap.org/planet"},
-                        **{k: {"type": "geojson", "data": empty} for k in ("traveled", "branches", "route", "forks", "pin", "puck")}},
+                        **{k: {"type": "geojson", "data": empty} for k in ("places", "traveled", "branches", "route", "forks", "pin", "puck")}},
             "layers": L}
 
 

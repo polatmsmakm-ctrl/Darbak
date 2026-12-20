@@ -23,6 +23,8 @@ shot 8-dark 18 DARBAK_DEMO=nav "DARBAK_FROM=$A" "DARBAK_TO=$B" DARBAK_AT=2030
 rm -f "$OUT/warmup.jpg"; ls -l "$OUT"
 xcrun simctl ui $ID appearance light
 shot 9-search 16 DARBAK_DEMO=home DARBAK_SHEET=search "DARBAK_QUERY=الجابرية ق7 ش3"
+shot 9b-search 14 DARBAK_DEMO=home DARBAK_SHEET=search "DARBAK_QUERY=ستاربكس السالمية"
+shot 2b-cafe 16 DARBAK_DEMO=place "DARBAK_TO=ستاربكس السالمية"
 shot 10-settings 14 DARBAK_DEMO=home DARBAK_SHEET=settings
 shot 11-steps 18 DARBAK_DEMO=route "DARBAK_FROM=$A" "DARBAK_TO=$B" DARBAK_SHEET=steps
 # سواقة حقيقية بالـGPS: السايق يفوّت المخرج، ولازم التطبيق يغيّر الطريق

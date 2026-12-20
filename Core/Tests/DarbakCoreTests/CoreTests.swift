@@ -98,6 +98,15 @@ final class MiniTests: XCTestCase {
         XCTAssertEqual(ix.search("جابريه ق3", near: nil).first?.name, "شارع 7")
     }
 
+    func testCrossLanguageSearch() {
+        let t = "Starbucks\t\tcafe\tالسالمية\t29.33\t48.07\t8\nCaribou Coffee\t\tcafe\tالسرة\t29.31\t48.0\t8\nمشماش\t\trestaurant\tالعارضية\t29.29\t47.9\t8\nCinnabon\t\tcafe\tالري\t29.30\t47.93\t8\n"
+        let ix = PlaceIndex(tsv: t)
+        for (q, n) in [("ستاربكس", "Starbucks"), ("ستاربكس السالمية", "Starbucks"), ("كاريبو", "Caribou Coffee"), ("سينابون", "Cinnabon"), ("mishmash", "مشماش")] {
+            XCTAssertEqual(ix.search(q, near: nil).first?.name, n, q)
+        }
+        XCTAssertTrue(ix.search("ستاربكس الجهراء", near: nil).isEmpty)
+    }
+
     func testArabicSearch() {
         let ix = PlaceIndex(tsv: "السالمية\tSalmiya\tarea\t\t29.33\t48.07\nمسجد الأميرة\t\tmosque\tالسالمية\t29.34\t48.06\n")
         XCTAssertEqual(ix.search("سالميه", near: nil).first?.name, "السالمية")
