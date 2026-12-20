@@ -1,0 +1,67 @@
+name: Offline basemap
+# يبني خريطة الكويت كاملة (kuwait.pmtiles) والخطوط، وينشرها في فرع ci-basemap
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/basemap.yml"]
+permissions:
+  contents: write
+jobs:
+  basemap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - name: OSM extract
+        run: |
+          git clone -q --depth 1 -b ci-data "https://github.com/${{ github.repository }}.git" d
+          ls -l d
+      - name: Planetiler
+        run: |
+          curl -fsSL --retry 3 -o planetiler.jar https://github.com/onthegomap/planetiler/releases/latest/download/planetiler.jar
+          java -Xmx5g -jar planetiler.jar --osm-path=d/box.osm.pbf --download --bounds=46.4,28.4,48.9,30.2 --maxzoom=14 \
+            --languages=ar,en --transportation-name-brunnel=false --output=kuwait.pmtiles --force 2>&1 | tail -40
+          ls -l kuwait.pmtiles
+      - name: Fonts
+        run: |
+          curl -fsSL --retry 3 -o fonts.zip https://github.com/openmaptiles/fonts/releases/download/v2.0/v2.0.zip || curl -fsSL -o fonts.zip https://github.com/openmaptiles/fonts/releases/download/v2.0/noto-sans.zip
+          unzip -q fonts.zip -d f && find f -maxdepth 2 -iname "*noto*sans*" | head -40
+          mkdir -p out/fonts
+          for n in "Noto Sans Regular" "Noto Sans Bold" "Noto Sans Italic"; do
+            s=$(find f -type d -name "$n" | head -1); mkdir -p "out/fonts/$n"
+            for r in 0-255 256-511 512-767 768-1023 1536-1791 1792-2047 2048-2303 8192-8447 8448-8703 64256-64511 64336-64591 64512-64767 64768-65023 65024-65279 65280-65535; do
+              [ -f "$s/$r.pbf" ] && cp "$s/$r.pbf" "out/fonts/$n/"; done; done
+          du -sh out/fonts; find out/fonts | head -50
+          cp kuwait.pmtiles out/
+      - name: AllThePlaces (Kuwait)
+        continue-on-error: true
+        run: |
+          curl -fsSL --retry 2 https://data.alltheplaces.xyz/runs/latest/info_embed.html | head -c 600 || true
+          U=$(curl -fsSL https://data.alltheplaces.xyz/runs/latest/info_embed.html | grep -oE 'https://[^"]*output[^"]*(zip|tar.gz)' | head -1); echo "url $U"
+          curl -fsSL --retry 2 -o atp.zip "$U" && ls -l atp.zip
+          python3 - <<'PY'
+          import zipfile, json
+          n = 0
+          with zipfile.ZipFile("atp.zip") as z, open("out/atp.geojsonl", "w", encoding="utf-8") as o:
+              for m in z.namelist():
+                  if not m.endswith(".geojson"): continue
+                  for line in z.open(m):
+                      if b'"geometry"' not in line: continue
+                      s = line.strip().rstrip(b",")
+                      if b'"KW"' not in s and b"47." not in s and b"48." not in s: continue
+                      try: f = json.loads(s)
+                      except Exception: continue
+                      g = f.get("geometry") or {}
+                      if g.get("type") != "Point": continue
+                      x, y = g["coordinates"][:2]
+                      if 46.5 < x < 48.7 and 28.5 < y < 30.15:
+                          o.write(json.dumps(f, ensure_ascii=False) + "\n"); n += 1
+          print("kuwait atp", n)
+          PY
+      - name: Publish
+        run: |
+          cd out && ls -l
+          git init -q -b ci-basemap && git config user.name github-actions && git config user.email actions@github.com
+          git add . && git commit -qm "Offline basemap"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-basemap
