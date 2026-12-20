@@ -1,0 +1,116 @@
+import Foundation
+
+public struct Place: Identifiable, Hashable, Codable, Sendable {
+    public var id: String { "\(name)|\(coord.lat)|\(coord.lon)" }
+    public var name: String
+    public var english: String
+    public var kind: String
+    public var area: String
+    public var coord: Coord
+    public init(name: String, english: String = "", kind: String, area: String = "", coord: Coord) {
+        self.name = name; self.english = english; self.kind = kind; self.area = area; self.coord = coord
+    }
+}
+
+public final class PlaceIndex: @unchecked Sendable {
+    public let places: [Place]
+    private let keys: [[[UInt8]]]   // كلمات الاسم
+    private let extra: [[[UInt8]]]  // المنطقة والإنجليزي والتصنيف
+
+    public static let kindNames: [String: String] = [
+        "area": "منطقة", "block": "قطعة", "street": "شارع", "mosque": "مسجد", "fuel": "محطة بنزين", "hospital": "مستشفى",
+        "clinic": "عيادة", "pharmacy": "صيدلية", "restaurant": "مطعم", "cafe": "كوفي قهوة", "school": "مدرسة", "university": "جامعة كلية",
+        "bank": "بنك", "police": "مخفر شرطة", "parking": "مواقف", "mall": "مجمع مول", "market": "جمعية سوبرماركت بقالة", "car": "سيارات كراج",
+        "shop": "محل", "hotel": "فندق", "park": "حديقة", "sport": "نادي ملعب", "beach": "شاطئ بحر", "airport": "مطار", "fun": "ترفيه",
+        "gov": "جهة حكومية", "place": "مكان", "pin": "موقع على الخريطة",
+    ]
+
+    public init(tsv: String) {
+        var p: [Place] = [], k: [[[UInt8]]] = [], x: [[[UInt8]]] = []
+        for line in tsv.split(separator: "\n") {
+            let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            guard f.count == 6, let la = Double(f[4]), let lo = Double(f[5]) else { continue }
+            p.append(Place(name: f[0], english: f[1], kind: f[2], area: f[3], coord: Coord(la, lo)))
+            k.append(Self.words(f[0]) + Self.words(f[1]))
+            x.append(Self.words(f[3]) + Self.words(Self.kindNames[f[2]] ?? ""))
+        }
+        places = p; keys = k; extra = x
+    }
+
+    /// توحيد الكتابة العربية: الهمزات والتاء المربوطة والتشكيل و"ال" التعريف
+    public static func normalize(_ s: String) -> String {
+        var out = String.UnicodeScalarView()
+        for u in s.lowercased().unicodeScalars {
+            switch u.value {
+            case 0x64B...0x65F, 0x670, 0x640, 0x200E, 0x200F: continue
+            case 0x622, 0x623, 0x625, 0x671: out.append("ا")
+            case 0x629: out.append("ه")
+            case 0x649, 0x626: out.append("ي")
+            case 0x624: out.append("و")
+            case 0x660...0x669: out.append(Unicode.Scalar(u.value - 0x660 + 48)!)
+            default: out.append(CharacterSet.alphanumerics.contains(u) ? u : " ")
+            }
+        }
+        return String(out)
+    }
+
+    static func words(_ s: String) -> [[UInt8]] {
+        normalize(s).split(separator: " ").map { w in
+            let t = w.hasPrefix("ال") && w.count > 4 ? w.dropFirst(2) : w
+            return Array(t.utf8)
+        }
+    }
+
+    public static func parseCoordinate(_ s: String) -> Coord? {
+        let n = s.split(whereSeparator: { !"0123456789.".contains($0) }).compactMap { Double($0) }
+        guard n.count == 2, (28.4...30.2).contains(n[0]), (46.4...48.8).contains(n[1]) else { return nil }
+        return Coord(n[0], n[1])
+    }
+
+    public func search(_ q: String, near: Coord?, limit: Int = 30) -> [Place] {
+        if let c = Self.parseCoordinate(q) { return [Place(name: "إحداثيات", kind: "pin", coord: c)] }
+        let qs = Self.words(q)
+        guard !qs.isEmpty else { return [] }
+        var hits: [(Double, Int)] = []
+        for i in places.indices {
+            var score = 0.0, ok = true
+            for w in qs {
+                var best = 0.0
+                for (j, k) in keys[i].enumerated() where k.count >= w.count && k.starts(with: w) {
+                    best = max(best, (k.count == w.count ? 10 : 6) + (j == 0 ? 2 : 0))
+                }
+                if best == 0 {
+                    for k in extra[i] where k.count >= w.count && k.starts(with: w) { best = max(best, k.count == w.count ? 4 : 2) }
+                }
+                if best == 0 { ok = false; break }
+                score += best
+            }
+            guard ok else { continue }
+            score -= Double(max(0, keys[i].count - qs.count)) * 0.5
+            switch places[i].kind {
+            case "area": score += 5
+            case "block": score += 1.5
+            case "mall", "hospital", "airport", "university": score += 2.5
+            case "street": score -= 1
+            default: break
+            }
+            if let n = near { score -= min(5, Geo.distance(n, places[i].coord) / 6000) }
+            hits.append((score, i))
+        }
+        return hits.sorted { $0.0 > $1.0 }.prefix(limit).map { places[$0.1] }
+    }
+
+    public func nearest(kind: String, to c: Coord, limit: Int = 30) -> [Place] {
+        places.filter { $0.kind == kind }.map { (Geo.distance($0.coord, c), $0) }.sorted { $0.0 < $1.0 }.prefix(limit).map(\.1)
+    }
+
+    /// اسم المنطقة لأقرب مكان
+    public func areaName(near c: Coord) -> String {
+        var best = "", bd = 2500.0
+        for p in places where abs(p.coord.lat - c.lat) < 0.023 && abs(p.coord.lon - c.lon) < 0.026 {
+            let d = Geo.distance(p.coord, c), n = p.kind == "area" ? p.name : p.area
+            if !n.isEmpty, d < bd { bd = d; best = n }
+        }
+        return best
+    }
+}

@@ -101,11 +101,33 @@ def road_info(t):
     tl_f = t.get("turn:lanes:forward") or (t.get("turn:lanes") if one and flags & F_FWD else "") or ""
     tl_b = t.get("turn:lanes:backward") or ""
     name = t.get("name:ar") or t.get("name") or ""
-    dest = (t.get("destination:ar") or t.get("destination") or "").replace(";", "، ")
-    if not dest:
-        dest = (t.get("destination:street") or "").replace(";", "، ")
+    dest = t.get("destination:ar") or t.get("destination") or t.get("destination:street") or ""
     return dict(cls=CLASSES.index(base), flags=flags, speed=sp, lanes=lanes, name=name,
                 name_en=t.get("name:en") or "", ref=t.get("ref") or "", dest=dest, tlf=tl_f, tlb=tl_b)
+
+
+SIGNS = {"kuwait city": "مدينة الكويت", "city center": "وسط المدينة", "airport": "المطار", "kuwait airport": "المطار",
+         "kuwait international airport": "المطار", "jahra": "الجهراء", "al jahra": "الجهراء", "salmiya": "السالمية",
+         "sulaibiya": "الصليبية", "ahmadi": "الأحمدي", "fahaheel": "الفحيحيل", "shuwaikh": "الشويخ", "hawalli": "حولي",
+         "farwaniya": "الفروانية", "saudi arabia": "السعودية", "iraq": "العراق", "safat": "الصفاة", "subiya": "الصبية",
+         "salmi": "السالمي", "abdali": "العبدلي", "wafra": "الوفرة", "mina abdullah": "ميناء عبدالله", "doha": "الدوحة"}
+
+
+def arabic_sign(dest, table):
+    """لوحات الاتجاهات بالعربي: يترجم الأسماء الإنجليزية المعروفة ويشيل المكرر."""
+    out = []
+    for part in re.split(r"\s*[;/]\s*", dest):
+        part = part.strip()
+        if not part:
+            continue
+        if not re.search(r"[\u0600-\u06ff]", part):
+            k = part.lower().replace("-", " ").strip()
+            k2 = re.sub(r"^al ", "", k)
+            part = SIGNS.get(k) or table.get(k) or SIGNS.get(k2) or table.get(k2) or part
+        if part not in out:
+            out.append(part)
+    ar = [p for p in out if re.search(r"[\u0600-\u06ff]", p)]
+    return "، ".join((ar or out)[:3])
 
 
 class Poly:
@@ -251,6 +273,25 @@ def main(src, out, clip=True):
         places = [p for p in places if border.contains(p[3], p[4])]
     stats["ways"] = len(roads)
 
+    # اسم القطعة مع منطقتها: "قطعة 7" -> "الجابرية - قطعة 7"
+    parents = sorted([a for a in areas if "قطعة" not in a[0]], key=lambda a: -a[2])
+    nodes_sub = [(p[0], p[3], p[4]) for p in places if p[2] == "area" and p[5] in ("suburb", "town", "city", "village", "quarter") and "قطعة" not in p[0]]
+
+    def full_block(nm, la, lo):
+        if not re.match(r"^\s*قطعة", nm):
+            return nm
+        for a in parents:
+            if a[1].contains(la, lo):
+                return f"{a[0]} - {nm.strip()}"
+        best = min(nodes_sub, key=lambda x: hav((x[1], x[2]), (la, lo)), default=None)
+        return f"{best[0]} - {nm.strip()}" if best and hav((best[1], best[2]), (la, lo)) < 2500 else nm
+
+    places = [(full_block(p[0], p[3], p[4]) if p[2] == "area" else p[0], p[1], "block" if p[2] == "area" and "قطعة" in p[0] else p[2], *p[3:]) for p in places]
+    areas = [(full_block(a[0], *map(float, a[1].rings[0].mean(axis=0))), a[1], a[2]) for a in areas]
+    table = {p[1].lower().replace("-", " "): p[0] for p in places if p[2] == "area" and p[1] and re.search(r"[\u0600-\u06ff]", p[0])}
+    for r in roads:
+        r[2]["dest"] = arabic_sign(r[2]["dest"], table)
+
     # تقسيم الطرق عند التقاطعات
     for _, pts, _ in roads:
         for p in pts:
@@ -385,8 +426,8 @@ def main(src, out, clip=True):
     for nm, en, kd, la, lo, _ in places:
         nm = re.sub(r"\s+", " ", nm).strip()
         en = re.sub(r"\s+", " ", en).strip()
-        ar = "" if kd == "area" else area_of(la, lo)
-        key = (nm, kd, ar) if kd in ("street", "area") else (nm, kd, round(la, 3), round(lo, 3))
+        ar = "" if kd in ("area", "block") else area_of(la, lo)
+        key = (nm, kd, ar) if kd in ("street", "area", "block") else (nm, kd, round(la, 3), round(lo, 3))
         if not nm or key in seen:
             continue
         seen.add(key)
@@ -399,6 +440,8 @@ def main(src, out, clip=True):
     stats["places_with_area"] = sum(bool(r[3]) for r in rows)
     for k, v in addr.most_common(8):
         stats[k] = v
+    with open(f"{out}/signs.txt", "w", encoding="utf-8") as f:
+        f.write("\n".join(sorted({e[3]["dest"] for e in edges if e[3]["dest"]})))
     print(json.dumps(stats, ensure_ascii=False, indent=1))
 
 
