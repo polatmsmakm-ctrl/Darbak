@@ -151,7 +151,7 @@ struct SettingsView: View {
                     place("الدوام", saved.work, .work) { saved.work = nil }
                 }
                 Section {
-                    Text("الشوارع والأماكن من OpenStreetMap ومساهميه، والخريطة من OpenFreeMap وOpenMapTiles. المسارات تنحسب داخل جهازك، وموقعك ما ينرسل لأي سيرفر.")
+                    Text("الشوارع والأماكن من OpenStreetMap ومساهميه، والخريطة من OpenFreeMap وOpenMapTiles. المسارات تنحسب داخل جهازك. بس رسم الخريطة ينزل من النت حسب المنطقة اللي تشوفها.")
                         .font(.footnote).foregroundStyle(.secondary)
                     Text("اتبع اللوحات والطريق قدامك دايماً، لأن بيانات الخريطة ممكن تكون قديمة ببعض الأماكن.").font(.footnote).foregroundStyle(.secondary)
                 }

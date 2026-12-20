@@ -5,6 +5,7 @@ python3 tools/build_data.py kuwait.osm.pbf App/Resources [--no-clip]
 import collections
 import json
 import math
+import os
 import re
 import struct
 import sys
@@ -14,6 +15,8 @@ import numpy as np
 import osmium
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
+
+COMMON = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "common_names.json"), encoding="utf-8"))
 
 CLASSES = ["motorway", "trunk", "primary", "secondary", "tertiary",
            "unclassified", "residential", "living_street", "service", "road"]
@@ -101,9 +104,13 @@ def road_info(t):
     tl_f = t.get("turn:lanes:forward") or (t.get("turn:lanes") if one and flags & F_FWD else "") or ""
     tl_b = t.get("turn:lanes:backward") or ""
     name = t.get("name:ar") or t.get("name") or ""
+    name_en = t.get("name:en") or ""
+    if name in COMMON:  # الاسم الدارج، والرسمي يبقى للبحث
+        name_en = " ".join([name_en, t.get("alt_name:en") or "", name]).replace(";", " ")
+        name = COMMON[name]
     dest = t.get("destination:ar") or t.get("destination") or t.get("destination:street") or ""
     return dict(cls=CLASSES.index(base), flags=flags, speed=sp, lanes=lanes, name=name,
-                name_en=t.get("name:en") or "", ref=t.get("ref") or "", dest=dest, tlf=tl_f, tlb=tl_b)
+                name_en=name_en, ref=t.get("ref") or "", dest=dest, tlf=tl_f, tlb=tl_b)
 
 
 SIGNS = {"kuwait city": "مدينة الكويت", "city center": "وسط المدينة", "airport": "المطار", "kuwait airport": "المطار",
@@ -436,6 +443,8 @@ def main(src, out, clip=True):
             nm, en = f"مطار الكويت - مبنى الركاب {m.group(1)}", f"Kuwait Airport Terminal {m.group(1)} T{m.group(1)}"
         if kd == "place" and re.search(r"\bmall\b|مول|مجمع|أفنيوز|افنيوز", f"{nm} {en}", re.I):
             kd = "mall"
+        if kd == "airport" and en == "Kuwait International Airport":
+            la, lo = 29.23973, 47.971406  # مبنى الركاب، مو نص المدرج
         key = (nm, kd, ar) if kd in ("street", "area", "block") else (nm, kd, round(la, 3), round(lo, 3))
         if not nm or key in seen:
             continue

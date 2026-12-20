@@ -22,7 +22,8 @@ public struct NavSnapshot: Sendable {
 public final class Navigator {
     public let route: Route
     public private(set) var progress = 0.0
-    private var offCount = 0
+    private var offCount = 0.0
+    private var lastSaid: (k: Int, d: Double)?
     private var stage: [Int: Int] = [:]
     private var started = false
 
@@ -33,11 +34,12 @@ public final class Navigator {
         let m = match(p, speed: speed, heading: heading)
         let limit = max(25, min(60, accuracy * 1.4 + 12))
         var wrong = m.dist > limit
-        var weight = 1
+        var weight = 1.0
         // بعد المفرق: إذا السيارة أقرب لفرع ثاني نعرف بسرعة
         if let f = route.maneuvers.last(where: { $0.at <= progress + 5 && $0.isFork }), progress - f.at < 280 {
             let alt = f.branches.filter { !$0.isOurs }.map { Geo.distance(from: p, to: $0.points) }.min() ?? .infinity
             if m.dist > 13, accuracy < 25, alt + 9 < m.dist { wrong = true; weight = 2 }
+            else if m.dist > 9, accuracy < 15, alt + 6 < m.dist { wrong = true; weight = 1.5 }
         }
         if wrong { offCount += weight } else { offCount = 0; progress = m.at }
         return snapshot(speed: speed, off: offCount >= 4)
@@ -91,12 +93,13 @@ public final class Navigator {
         let m = route.maneuvers[k], v = max(speed, 6)
         if m.kind == .arrive { return nil }
         let far = min(1600, max(350, v * 42)), near = min(420, max(90, v * 15)), now = min(110, max(28, v * 4.2))
-        let s = d <= now ? 3 : d <= near ? 2 : d <= far ? 1 : 0
+        let fresh = stage[k] == nil
+        let s = d <= now || (fresh && d <= now * 1.6) ? 3 : d <= near ? 2 : d <= far ? 1 : 0
         guard s > (stage[k] ?? 0) else { return nil }
-        let had = stage[k] ?? 0
         stage[k] = s
-        // لا تكرر نفس الكلام إذا المراحل قريبة من بعض
-        if s == 3 && had == 2 && near - now < 70 { return nil }
+        // لا تكرر نفس الأمر بعد ثواني
+        if let l = lastSaid, l.k == k, l.d - d < (s == 3 ? max(45, v * 4) : max(120, v * 8)) { return nil }
+        lastSaid = (k, d)
         return Phrases.spoken(m, distance: s == 3 ? nil : d, after: after)
     }
 }

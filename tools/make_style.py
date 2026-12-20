@@ -1,5 +1,5 @@
 """يولّد نمط الخريطة (نهاري وليلي). الفكرة: الشوارع والمخارج واضحة ومفصولة، وباقي التفاصيل هادية."""
-import json, sys
+import json, os, sys
 
 LIGHT = dict(land="#F2F0EA", urban="#ECE9E1", sand="#F4EFE2", green="#D5E6C6", water="#A8D2EA", building="#E0DBD0", aero="#E3E1EA",
              case="#B9B3A6", hwcase="#C9973E", hw="#FBD98B", major="#FFF3CF", minor="#FFFFFF", ramp="#FFE9B5", rampcase="#B98A35",
@@ -11,6 +11,8 @@ DARK = dict(land="#171B22", urban="#1B2029", sand="#1A1E25", green="#1D2B25", wa
             route="#4C9BFF", routecase="#0A1626", branch="#B6BECB", dot="#0A1626")
 
 NAME = ["coalesce", ["get", "name:ar"], ["get", "name"]]
+COMMON = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "common_names.json"), encoding="utf-8"))
+ROAD = ["match", ["coalesce", ["get", "name:ar"], ["get", "name"], ""], *[x for kv in COMMON.items() for x in kv], NAME]
 
 
 def width(*pairs):
@@ -93,7 +95,7 @@ def style(p):
 
     line = {"symbol-placement": "line", "symbol-spacing": 380, "text-rotation-alignment": "map", "text-pitch-alignment": "viewport"}
     text("label-street", "transportation_name", 11.5, ["in", ["get", "class"], ["literal", ["minor", "service", "tertiary"]]], "sub", minzoom=15, layout=line)
-    text("label-road", "transportation_name", 12.5, ["in", ["get", "class"], ["literal", ["motorway", "trunk", "primary", "secondary"]]], "text", "Noto Sans Bold", 12, layout=line)
+    text("label-road", "transportation_name", 12.5, ["in", ["get", "class"], ["literal", ["motorway", "trunk", "primary", "secondary"]]], "text", "Noto Sans Bold", 12, layout=line, field=ROAD)
     # المسار: التفرعات متقطعة، وخطنا نحيل فوقها
     rnd = {"line-cap": "round", "line-join": "round"}
     L.append(dict(id="traveled", type="line", source="traveled", layout=rnd, paint={"line-color": p["sub"], "line-width": 3, "line-opacity": .45}))

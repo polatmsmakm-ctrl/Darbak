@@ -65,6 +65,24 @@ final class MiniTests: XCTestCase {
         XCTAssertEqual(said.last, "وصلت")
     }
 
+    func testNoRepeatedSpeech() throws {
+        let r = try router.route(from: start, to: salmiya, heading: 0)
+        let nav = Navigator(route: r)
+        var last = -1000.0
+        for d in stride(from: 0.0, to: r.distance - 60, by: 24) where nav.advance(to: d, speed: 24).say != nil {
+            XCTAssertGreaterThan(d - last, 70)
+            last = d
+        }
+    }
+
+    func testAddressSearch() {
+        let ix = PlaceIndex(tsv: "شارع 7\t\tstreet\tالجابرية - قطعة 3ب\t29.31\t48.02\nشارع 3\t\tstreet\tالجابرية - قطعة 7\t29.32\t48.03\nالجابرية - قطعة 7\t\tblock\t\t29.32\t48.03\n")
+        XCTAssertEqual(ix.search("الجابرية ق7 ش3", near: nil).map(\.name), ["شارع 3"])
+        XCTAssertEqual(ix.search("الجابرية قطعة 7", near: nil).first?.name, "الجابرية - قطعة 7")
+        XCTAssertEqual(ix.search("الجابرية قطعة ٧ شارع 99", near: nil).first?.name, "الجابرية - قطعة 7")
+        XCTAssertEqual(ix.search("جابريه ق3", near: nil).first?.name, "شارع 7")
+    }
+
     func testArabicSearch() {
         let ix = PlaceIndex(tsv: "السالمية\tSalmiya\tarea\t\t29.33\t48.07\nمسجد الأميرة\t\tmosque\tالسالمية\t29.34\t48.06\n")
         XCTAssertEqual(ix.search("سالميه", near: nil).first?.name, "السالمية")

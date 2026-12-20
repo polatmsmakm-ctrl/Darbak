@@ -80,11 +80,40 @@ public final class PlaceIndex: @unchecked Sendable {
 
     public func search(_ q: String, near: Coord?, limit: Int = 30) -> [Place] {
         if let c = Self.parseCoordinate(q) { return [Place(name: "إحداثيات", kind: "pin", coord: c)] }
-        let qs = Self.words(Self.expandAddress(q))
+        var qs = Self.words(Self.expandAddress(q))
         guard !qs.isEmpty else { return [] }
+        // "قطعة 7" و"شارع 3" لازم الرقم يلزق بكلمته
+        var pairs: [([UInt8], [UInt8])] = []
+        var i = 0
+        while i + 1 < qs.count {
+            if Self.unitWords.contains(qs[i]), qs[i + 1].allSatisfy({ $0 >= 48 && $0 <= 57 }) {
+                pairs.append((qs[i], qs[i + 1]))
+                qs.removeSubrange(i...(i + 1))
+            } else { i += 1 }
+        }
+        let hits = match(qs, pairs, near, limit)
+        // الشارع مو موجود بالبيانات؟ نرجع القطعة نفسها
+        let street = Array("شارع".utf8)
+        if hits.isEmpty, pairs.count > 1, pairs.contains(where: { $0.0 == street }) {
+            return match(qs, pairs.filter { $0.0 != street }, near, limit)
+        }
+        return hits
+    }
+
+    private static let unitWords: Set<[UInt8]> = Set(["قطعه", "شارع", "جاده"].map { Array($0.utf8) })
+
+    private func match(_ qs: [[UInt8]], _ pairs: [([UInt8], [UInt8])], _ near: Coord?, _ limit: Int) -> [Place] {
+        func adjacent(_ w: [[UInt8]], _ p: ([UInt8], [UInt8])) -> Bool {
+            guard w.count > 1 else { return false }
+            return (1..<w.count).contains { w[$0 - 1] == p.0 && w[$0].starts(with: p.1) && (w[$0].count == p.1.count || w[$0][p.1.count] > 57) }
+        }
         var hits: [(Double, Int)] = []
         for i in places.indices {
             var score = 0.0, ok = true
+            for p in pairs {
+                if adjacent(keys[i], p) { score += 14 } else if adjacent(extra[i], p) { score += 6 } else { ok = false; break }
+            }
+            guard ok else { continue }
             for w in qs {
                 var best = 0.0
                 for (j, k) in keys[i].enumerated() where k.count >= w.count && k.starts(with: w) {
@@ -97,7 +126,7 @@ public final class PlaceIndex: @unchecked Sendable {
                 score += best
             }
             guard ok else { continue }
-            score -= Double(max(0, keys[i].count - qs.count)) * 0.5
+            score -= Double(max(0, keys[i].count - qs.count - pairs.count * 2)) * 0.5
             switch places[i].kind {
             case "area": score += 5
             case "block": score += 1.5

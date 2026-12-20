@@ -40,3 +40,10 @@ func dump(_ router: Router, _ a: Coord, _ b: Coord, _ from: Double, _ to: Double
     let r = try router.route(from: a, to: b)
     for d in stride(from: from, through: min(to, r.distance), by: 30) { let c = r.coord(at: d); print(String(format: "%.6f,%.6f", c.lat, c.lon)) }
 }
+
+func find(_ index: PlaceIndex, _ queries: [String]) {
+    for q in queries {
+        let t = Date(), r = index.search(q, near: Coord(29.33, 48.0), limit: 4)
+        print("\(q) (\(Int(Date().timeIntervalSince(t) * 1000)) ms): " + r.map { "\($0.name)<\($0.kind)|\($0.area)>" }.joined(separator: "  "))
+    }
+}
