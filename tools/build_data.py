@@ -427,6 +427,11 @@ def main(src, out, clip=True):
         nm = re.sub(r"\s+", " ", nm).strip()
         en = re.sub(r"\s+", " ", en).strip()
         ar = "" if kd in ("area", "block") else area_of(la, lo)
+        m = re.match(r"^Terminal\s*(\d)$", en or nm) if kd == "airport" else None
+        if m:
+            nm, en = f"مطار الكويت - مبنى الركاب {m.group(1)}", f"Kuwait Airport Terminal {m.group(1)} T{m.group(1)}"
+        if kd == "place" and re.search(r"\bmall\b|مول|مجمع|أفنيوز|افنيوز", f"{nm} {en}", re.I):
+            kd = "mall"
         key = (nm, kd, ar) if kd in ("street", "area", "block") else (nm, kd, round(la, 3), round(lo, 3))
         if not nm or key in seen:
             continue

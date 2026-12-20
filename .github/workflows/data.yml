@@ -16,9 +16,18 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
           pip install --quiet osmium numpy scipy
+      - name: Month key
+        id: m
+        run: echo "m=$(date +%Y-%m)" >> $GITHUB_OUTPUT
+      - uses: actions/cache@v4
+        id: osm
+        with:
+          path: box.osm.pbf
+          key: kuwait-osm-${{ steps.m.outputs.m }}
       - name: Download OpenStreetMap extract
+        if: steps.osm.outputs.cache-hit != 'true'
         run: |
-          curl -fsSL --retry 3 -o gcc.osm.pbf https://download.geofabrik.de/asia/gcc-states-latest.osm.pbf
+          curl -fsSL --retry 6 --retry-all-errors --retry-delay 20 -o gcc.osm.pbf https://download.geofabrik.de/asia/gcc-states-latest.osm.pbf
           ls -l gcc.osm.pbf
           osmium extract -b 46.5,28.5,48.7,30.15 --strategy smart gcc.osm.pbf -o box.osm.pbf
       - name: Build
@@ -30,7 +39,7 @@ jobs:
       - name: Publish to ci-data branch
         run: |
           mkdir /tmp/d && cp out/* /tmp/d/
-          osmium tags-filter box.osm.pbf w/highway r/type=restriction -o /tmp/d/roads.osm.pbf
+          cp box.osm.pbf /tmp/d/
           cd /tmp/d && git init -q -b ci-data && git config user.name github-actions && git config user.email actions@github.com
           git add . && git commit -qm "Map data"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-data

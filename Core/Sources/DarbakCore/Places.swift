@@ -54,6 +54,17 @@ public final class PlaceIndex: @unchecked Sendable {
         return String(out)
     }
 
+    /// "ق7 ش3" -> "قطعة 7 شارع 3"
+    static func expandAddress(_ q: String) -> String {
+        var out: [String] = []
+        for w in normalize(q).split(separator: " ").map(String.init) {
+            if let f = w.first, f == "ق" || f == "ش" || f == "ج", w.count > 1, w.dropFirst().allSatisfy(\.isNumber) {
+                out += [f == "ق" ? "قطعه" : (f == "ش" ? "شارع" : "جاده"), String(w.dropFirst())]
+            } else if w == "ق" { out.append("قطعه") } else if w == "ش" { out.append("شارع") } else { out.append(w) }
+        }
+        return out.joined(separator: " ")
+    }
+
     static func words(_ s: String) -> [[UInt8]] {
         normalize(s).split(separator: " ").map { w in
             let t = w.hasPrefix("ال") && w.count > 4 ? w.dropFirst(2) : w
@@ -69,7 +80,7 @@ public final class PlaceIndex: @unchecked Sendable {
 
     public func search(_ q: String, near: Coord?, limit: Int = 30) -> [Place] {
         if let c = Self.parseCoordinate(q) { return [Place(name: "إحداثيات", kind: "pin", coord: c)] }
-        let qs = Self.words(q)
+        let qs = Self.words(Self.expandAddress(q))
         guard !qs.isEmpty else { return [] }
         var hits: [(Double, Int)] = []
         for i in places.indices {
