@@ -141,7 +141,7 @@ final class AppModel: NSObject, ObservableObject {
     func report(_ kind: Hazard.Kind, at c: Coord? = nil) {
         let driving = phase == .navigating || phase == .driving
         guard let p = c ?? (driving ? snap?.point : nil) ?? here else { message = "ما لقينا موقعك الحين."; return }
-        let l = driving && c == nil ? (snap?.limit ?? (0, false)) : (0, false)
+        let l: (value: Int, exact: Bool) = driving && c == nil ? (snap?.limit ?? (0, false)) : (0, false)
         let isCam = kind == .camera || kind == .redlight
         saved.reports.append(Hazard(coord: p, kind: kind, limit: isCam && l.exact ? l.value : 0, heading: driving && c == nil ? snap?.bearing : nil))
         UINotificationFeedbackGenerator().notificationOccurred(.success)
