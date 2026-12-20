@@ -1,0 +1,7 @@
+build/
+*.xcodeproj
+.build/
+App/Resources/kuwait.graph
+App/Resources/places.tsv
+.DS_Store
+__pycache__/

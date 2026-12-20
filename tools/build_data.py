@@ -1,0 +1,406 @@
+"""يحوّل بيانات OpenStreetMap للكويت إلى شبكة طرق مدمجة (kuwait.graph) وفهرس بحث (places.tsv).
+
+python3 tools/build_data.py kuwait.osm.pbf App/Resources [--no-clip]
+"""
+import collections
+import json
+import math
+import re
+import struct
+import sys
+from array import array
+
+import numpy as np
+import osmium
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+
+CLASSES = ["motorway", "trunk", "primary", "secondary", "tertiary",
+           "unclassified", "residential", "living_street", "service", "road"]
+SPEED = {"motorway": 95, "trunk": 80, "primary": 60, "secondary": 50, "tertiary": 42,
+         "unclassified": 36, "residential": 28, "living_street": 14, "service": 16, "road": 28}
+LINK_SPEED = {"motorway": 55, "trunk": 48, "primary": 40, "secondary": 36, "tertiary": 32}
+
+F_FWD, F_BWD, F_LINK, F_BRIDGE, F_TUNNEL, F_ROUND, F_PRIVATE = 1, 2, 4, 8, 16, 32, 64
+BLOCKING = {"bollard", "block", "jersey_barrier", "concrete", "debris", "wall", "fence"}
+
+
+def hav(a, b):
+    la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 12742000 * math.asin(math.sqrt(h))
+
+
+def access_of(t):
+    for k in ("motorcar", "motor_vehicle", "vehicle", "access"):
+        v = t.get(k)
+        if v:
+            if v in ("no", "agricultural", "forestry", "emergency", "bus", "psv"):
+                return "no"
+            if v in ("private", "customers", "delivery", "destination", "permit"):
+                return "private"
+            return "yes"
+    return "yes"
+
+
+def parse_speed(v):
+    m = re.match(r"^\s*(\d+)", v or "")
+    if not m:
+        return None
+    s = int(m.group(1))
+    if "mph" in v:
+        s = int(s * 1.609)
+    return s if 10 <= s <= 140 else None
+
+
+def road_info(t):
+    hw = t.get("highway")
+    if not hw:
+        return None
+    link = hw.endswith("_link")
+    base = hw[:-5] if link else hw
+    if base not in CLASSES or t.get("area") == "yes":
+        return None
+    if base == "service" and t.get("service") in ("parking_aisle", "driveway", "drive-through", "emergency_access"):
+        return None
+    acc = access_of(t)
+    if acc == "no":
+        return None
+    flags = 0
+    ow = t.get("oneway", "")
+    rnd = t.get("junction") in ("roundabout", "circular")
+    if ow in ("yes", "true", "1"):
+        flags |= F_FWD
+    elif ow in ("-1", "reverse"):
+        flags |= F_BWD
+    elif ow in ("no", "false", "0"):
+        flags |= F_FWD | F_BWD
+    elif rnd or base == "motorway":
+        flags |= F_FWD
+    else:
+        flags |= F_FWD | F_BWD
+    if link:
+        flags |= F_LINK
+    if t.get("bridge", "no") != "no":
+        flags |= F_BRIDGE
+    if t.get("tunnel", "no") != "no":
+        flags |= F_TUNNEL
+    if rnd:
+        flags |= F_ROUND
+    if acc == "private":
+        flags |= F_PRIVATE
+    sp = LINK_SPEED.get(base, 30) if link else SPEED[base]
+    ms = parse_speed(t.get("maxspeed"))
+    if ms:
+        sp = min(round(ms * 0.88), 110) if not link else min(sp, ms)
+    try:
+        lanes = min(15, max(0, int(t.get("lanes", "0").split(";")[0])))
+    except ValueError:
+        lanes = 0
+    one = not (flags & F_FWD and flags & F_BWD)
+    tl_f = t.get("turn:lanes:forward") or (t.get("turn:lanes") if one and flags & F_FWD else "") or ""
+    tl_b = t.get("turn:lanes:backward") or ""
+    name = t.get("name:ar") or t.get("name") or ""
+    dest = (t.get("destination:ar") or t.get("destination") or "").replace(";", "، ")
+    if not dest:
+        dest = (t.get("destination:street") or "").replace(";", "، ")
+    return dict(cls=CLASSES.index(base), flags=flags, speed=sp, lanes=lanes, name=name,
+                name_en=t.get("name:en") or "", ref=t.get("ref") or "", dest=dest, tlf=tl_f, tlb=tl_b)
+
+
+class Poly:
+    """حدود الكويت: نقطة داخل مضلع بالأشعة."""
+
+    def __init__(self, rings):
+        self.rings = [np.array(r) for r in rings]
+
+    def contains(self, lat, lon):
+        inside = False
+        for r in self.rings:
+            y, x = r[:, 0], r[:, 1]
+            y2, x2 = np.roll(y, -1), np.roll(x, -1)
+            c = (y > lat) != (y2 > lat)
+            if c.any():
+                xs = (x2[c] - x[c]) * (lat - y[c]) / (y2[c] - y[c]) + x[c]
+                inside ^= bool((lon < xs).sum() % 2)
+        return inside
+
+
+def poi_kind(t):
+    a, s = t.get("amenity"), t.get("shop")
+    if t.get("place") in ("city", "town", "suburb", "neighbourhood", "village", "quarter", "island", "hamlet", "locality"):
+        return "area"
+    if t.get("place") in ("city_block", "block"):
+        return "block"
+    table = {"place_of_worship": "mosque", "fuel": "fuel", "hospital": "hospital", "clinic": "clinic",
+             "doctors": "clinic", "dentist": "clinic", "pharmacy": "pharmacy", "restaurant": "restaurant",
+             "fast_food": "restaurant", "food_court": "restaurant", "cafe": "cafe", "ice_cream": "cafe",
+             "school": "school", "kindergarten": "school", "university": "university", "college": "university",
+             "bank": "bank", "atm": "bank", "police": "police", "fire_station": "police",
+             "parking": "parking", "cinema": "fun", "theatre": "fun"}
+    if a in table:
+        return table[a]
+    if s in ("mall", "department_store"):
+        return "mall"
+    if s in ("supermarket", "convenience", "grocery"):
+        return "market"
+    if s in ("car_repair", "car", "car_parts", "tyres"):
+        return "car"
+    if s:
+        return "shop"
+    if t.get("healthcare"):
+        return "clinic"
+    if t.get("tourism") in ("hotel", "motel", "apartment", "guest_house", "hostel"):
+        return "hotel"
+    if t.get("leisure") in ("park", "garden", "playground"):
+        return "park"
+    if t.get("leisure") in ("sports_centre", "stadium", "fitness_centre", "pitch"):
+        return "sport"
+    if t.get("natural") == "beach" or t.get("leisure") in ("beach_resort", "marina"):
+        return "beach"
+    if t.get("aeroway") in ("aerodrome", "terminal"):
+        return "airport"
+    if t.get("tourism") or t.get("historic"):
+        return "fun"
+    if t.get("office") in ("government",) or a in ("townhall", "courthouse", "embassy") or t.get("diplomatic"):
+        return "gov"
+    if a or t.get("office") or t.get("building") or t.get("landuse") in ("commercial", "retail", "industrial") or t.get("man_made") in ("tower",):
+        return "place"
+    return None
+
+
+def main(src, out, clip=True):
+    stats = collections.Counter()
+    roads, usage, coords = [], collections.Counter(), {}
+    blocked, places, areas, restr, rings = set(), [], [], [], []
+    addr = collections.Counter()
+
+    fp = osmium.FileProcessor(src).with_locations().with_areas()
+    for o in fp:
+        t = o.tags
+        if o.is_node():
+            if not len(t):
+                continue
+            if t.get("barrier") in BLOCKING:
+                blocked.add(o.id)
+            for k in t:
+                if k.k.startswith("addr:"):
+                    addr[k.k] += 1
+            nm = t.get("name") or t.get("name:ar") or t.get("name:en")
+            if nm:
+                kd = poi_kind(t)
+                if kd:
+                    places.append((t.get("name:ar") or t.get("name") or nm, t.get("name:en") or "", kd, o.location.lat, o.location.lon, t.get("place") or ""))
+        elif o.is_way():
+            info = road_info(t)
+            if not info:
+                continue
+            pts = []
+            for n in o.nodes:
+                if n.location.valid():
+                    pts.append(n.ref)
+                    coords[n.ref] = (n.location.lat, n.location.lon)
+            if len(pts) < 2:
+                continue
+            roads.append((o.id, pts, info))
+        elif o.is_relation():
+            if t.get("type") == "restriction":
+                r = t.get("restriction:motorcar") or t.get("restriction") or ""
+                if not (r.startswith("no_") or r.startswith("only_")) or "motorcar" in (t.get("except") or ""):
+                    continue
+                f = [m.ref for m in o.members if m.role == "from" and m.type == "w"]
+                v = [m.ref for m in o.members if m.role == "via" and m.type == "n"]
+                to = [m.ref for m in o.members if m.role == "to" and m.type == "w"]
+                if len(v) == 1:
+                    for a in f:
+                        for b in to:
+                            restr.append((a, v[0], b, 1 if r.startswith("only_") else 0))
+        elif o.is_area():
+            nm = t.get("name") or t.get("name:ar") or t.get("name:en")
+            outer = []
+            for ring in o.outer_rings():
+                outer.append([(n.lat, n.lon) for n in ring])
+            if not outer:
+                continue
+            if t.get("boundary") == "administrative" and t.get("admin_level") == "2" and \
+                    (t.get("ISO3166-1") == "KW" or t.get("ISO3166-1:alpha2") == "KW" or t.get("name:en") == "Kuwait"):
+                rings = outer
+                continue
+            if not nm:
+                continue
+            big = max(outer, key=len)
+            la = sum(p[0] for p in big) / len(big)
+            lo = sum(p[1] for p in big) / len(big)
+            if t.get("boundary") == "administrative" or t.get("place") in ("suburb", "neighbourhood", "town", "city", "quarter", "village"):
+                lvl = int(t.get("admin_level") or 9) if (t.get("admin_level") or "9").isdigit() else 9
+                stats[f"admin{lvl}"] += 1
+                if lvl >= 6:
+                    areas.append((t.get("name:ar") or nm, Poly(outer), lvl))
+                    places.append((t.get("name:ar") or nm, t.get("name:en") or "", "area", la, lo, "suburb"))
+                continue
+            kd = poi_kind(t)
+            if kd:
+                places.append((t.get("name:ar") or t.get("name") or nm, t.get("name:en") or "", kd, la, lo, ""))
+
+    border = Poly(rings) if rings else None
+    stats["border_rings"] = len(rings)
+    if clip and not border:
+        raise SystemExit("ما لقيت حدود الكويت في الملف")
+    if clip:
+        roads = [r for r in roads if border.contains(*coords[r[1][len(r[1]) // 2]])]
+        places = [p for p in places if border.contains(p[3], p[4])]
+    stats["ways"] = len(roads)
+
+    # تقسيم الطرق عند التقاطعات
+    for _, pts, _ in roads:
+        for p in pts:
+            usage[p] += 1
+        usage[pts[0]] += 1
+        usage[pts[-1]] += 1
+    node_ix, node_ll = {}, []
+
+    def node(ref):
+        if ref not in node_ix:
+            node_ix[ref] = len(node_ll)
+            node_ll.append(coords[ref])
+        return node_ix[ref]
+
+    def fresh(ref):
+        node_ll.append(coords[ref])
+        return len(node_ll) - 1
+
+    edges = []  # (a, b, shape, info, way, refA, refB)
+    for wid, pts, info in roads:
+        start = 0
+        a = fresh(pts[0]) if pts[0] in blocked else node(pts[0])
+        for i in range(1, len(pts)):
+            end = i == len(pts) - 1
+            if not end and usage[pts[i]] < 2 and pts[i] not in blocked:
+                continue
+            b = fresh(pts[i]) if pts[i] in blocked else node(pts[i])
+            shape = [coords[p] for p in pts[start:i + 1]]
+            edges.append((a, b, shape, info, wid, pts[start], pts[i]))
+            start = i
+            if not end:
+                a = fresh(pts[i]) if pts[i] in blocked else b
+
+    # أكبر شبكة مترابطة فقط، عشان ما نوقف بشارع معزول
+    n = len(node_ll)
+    ra, ca = [], []
+    for a, b, _, info, *_ in edges:
+        if info["flags"] & F_FWD:
+            ra.append(a); ca.append(b)
+        if info["flags"] & F_BWD:
+            ra.append(b); ca.append(a)
+    _, lab = connected_components(coo_matrix((np.ones(len(ra), dtype=np.int8), (ra, ca)), shape=(n, n)), directed=True, connection="strong")
+    main_lab = np.bincount(lab).argmax()
+    stats["edges_before_scc"] = len(edges)
+    edges = [e for e in edges if lab[e[0]] == main_lab and lab[e[1]] == main_lab]
+    remap = {}
+    for e in edges:
+        for x in e[:2]:
+            remap.setdefault(x, len(remap))
+    inv = sorted(remap, key=remap.get)
+
+    strings, sidx = [""], {"": 0}
+
+    def s(v):
+        if v not in sidx:
+            sidx[v] = len(strings)
+            strings.append(v)
+        return sidx[v]
+
+    col = {k: array(c) for k, c in dict(a="I", b="I", ss="I", sc="H", ln="f", fl="B", cl="B", sp="B", la="B", nm="I", rf="I", ds="I", tf="I", tb="I").items()}
+    slat, slon = array("i"), array("i")
+    by_way_node = collections.defaultdict(list)
+    for i, (a, b, shape, info, wid, r1, r2) in enumerate(edges):
+        col["a"].append(remap[a]); col["b"].append(remap[b])
+        col["ss"].append(len(slat)); col["sc"].append(len(shape))
+        col["ln"].append(sum(hav(shape[j], shape[j + 1]) for j in range(len(shape) - 1)))
+        col["fl"].append(info["flags"]); col["cl"].append(info["cls"]); col["sp"].append(info["speed"]); col["la"].append(info["lanes"])
+        col["nm"].append(s(info["name"])); col["rf"].append(s(info["ref"])); col["ds"].append(s(info["dest"]))
+        col["tf"].append(s(info["tlf"])); col["tb"].append(s(info["tlb"]))
+        for la, lo in shape:
+            slat.append(round(la * 1e6)); slon.append(round(lo * 1e6))
+        by_way_node[(wid, r1)].append(i)
+        by_way_node[(wid, r2)].append(i)
+        stats["link_edges"] += bool(info["flags"] & F_LINK)
+        stats["bridge_edges"] += bool(info["flags"] & F_BRIDGE)
+        stats["dest_edges"] += bool(info["dest"])
+        stats["turnlane_edges"] += bool(info["tlf"] or info["tlb"])
+        stats["named_edges"] += bool(info["name"])
+
+    rv = array("I")
+    for fw, via, tw, only in restr:
+        if via not in node_ix or node_ix[via] not in remap:
+            continue
+        for fe in by_way_node.get((fw, via), []):
+            for te in by_way_node.get((tw, via), []):
+                rv.extend([fe, remap[node_ix[via]], te, only])
+    stats["restrictions"] = len(rv) // 4
+
+    blob, offs = bytearray(), array("I", [0])
+    for v in strings:
+        blob += v.encode()
+        offs.append(len(blob))
+    nlat = array("i", [round(node_ll[i][0] * 1e6) for i in inv])
+    nlon = array("i", [round(node_ll[i][1] * 1e6) for i in inv])
+
+    with open(f"{out}/kuwait.graph", "wb") as f:
+        f.write(b"DRB1")
+        f.write(struct.pack("<6I", len(inv), len(edges), len(slat), len(strings), len(blob), len(rv) // 4))
+        for arr in (nlat, nlon, slat, slon, col["a"], col["b"], col["ss"], col["ln"], col["nm"], col["rf"], col["ds"], col["tf"], col["tb"], rv, offs,
+                    col["sc"], col["fl"], col["cl"], col["sp"], col["la"]):
+            f.write(arr.tobytes())
+        f.write(bytes(blob))
+    stats["nodes"], stats["edges"], stats["shape"] = len(inv), len(edges), len(slat)
+
+    # فهرس البحث
+    suburbs = [(p[0], p[3], p[4]) for p in places if p[2] == "area" and p[5] in ("suburb", "town", "city", "neighbourhood", "village", "quarter")]
+    smallest = sorted(areas, key=lambda x: -x[2])
+
+    def area_of(la, lo):
+        for nm, poly, _ in smallest:
+            if poly.contains(la, lo):
+                return nm
+        best, bd = "", 4000
+        for nm, a, b in suburbs:
+            if abs(a - la) < 0.04 and abs(b - lo) < 0.04:
+                d = hav((a, b), (la, lo))
+                if d < bd:
+                    best, bd = nm, d
+        return best
+
+    streets = collections.defaultdict(list)
+    for e in edges:
+        nm = e[3]["name"]
+        if nm:
+            mid = e[2][len(e[2]) // 2]
+            streets[(nm, round(mid[0] / 0.02), round(mid[1] / 0.02))].append((mid, e[3]["name_en"]))
+    for (nm, _, _), v in streets.items():
+        (la, lo), en = v[len(v) // 2]
+        places.append((nm, en, "street", la, lo, ""))
+
+    seen, rows = set(), []
+    for nm, en, kd, la, lo, _ in places:
+        nm = re.sub(r"\s+", " ", nm).strip()
+        en = re.sub(r"\s+", " ", en).strip()
+        ar = "" if kd == "area" else area_of(la, lo)
+        key = (nm, kd, ar) if kd in ("street", "area") else (nm, kd, round(la, 3), round(lo, 3))
+        if not nm or key in seen:
+            continue
+        seen.add(key)
+        rows.append((nm, en if en != nm else "", kd, ar, f"{la:.6f}", f"{lo:.6f}"))
+        stats["place_" + kd] += 1
+    with open(f"{out}/places.tsv", "w", encoding="utf-8") as f:
+        for r in rows:
+            f.write("\t".join(r) + "\n")
+    stats["places"] = len(rows)
+    stats["places_with_area"] = sum(bool(r[3]) for r in rows)
+    for k, v in addr.most_common(8):
+        stats[k] = v
+    print(json.dumps(stats, ensure_ascii=False, indent=1))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], sys.argv[2], "--no-clip" not in sys.argv)
