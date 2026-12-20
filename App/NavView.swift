@@ -39,15 +39,7 @@ struct NavOverlay: View {
             if let s = model.snap {
                 if s.arrived { arrived } else { banner(s) }
             }
-            if let c = model.snap?.camera, c.distance < 900, model.snap?.arrived != true {
-                HStack(spacing: 10) {
-                    Image(systemName: "camera.fill")
-                    Text("كاميرا سرعة بعد \(Phrases.distance(c.distance))" + (c.limit > 0 ? "، الحد \(c.limit)" : ""))
-                    Spacer()
-                }
-                .font(.subheadline.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 16).frame(height: 42)
-                .background(Color(red: 0.75, green: 0.18, blue: 0.2), in: Capsule())
-            }
+            if let h = model.snap?.hazard, h.distance < (h.hazard.isCamera ? 900 : 200), model.snap?.arrived != true { HazardBar(distance: h.distance, hazard: h.hazard) }
             Spacer()
             HStack(alignment: .bottom) {
                 if !model.following {
@@ -59,6 +51,7 @@ struct NavOverlay: View {
                 Spacer()
                 VStack(spacing: 10) {
                     if model.snap?.arrived != true {
+                        RoundButton(icon: "exclamationmark.bubble.fill", label: "بلّغ عن رادار أو مطب", tint: .red) { sheet = .report }
                         RoundButton(icon: "fuelpump", label: "أماكن على الطريق") { sheet = .along }
                         ShareLink(item: model.shareText) {
                             Image(systemName: "square.and.arrow.up").font(.system(size: 18, weight: .semibold)).foregroundStyle(Color.primary).frame(width: 48, height: 48).background(.regularMaterial, in: Circle())
@@ -162,11 +155,8 @@ struct NavOverlay: View {
                     Text("كم/س").font(.caption2).foregroundStyle(.secondary)
                 }
                 .frame(width: 54)
-                .foregroundStyle(over ? Color.red : Color.primary)
-                if model.speedLimit > 0 {
-                    Text("\(model.speedLimit)").font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(.black).frame(width: 38, height: 38)
-                        .background(.white, in: Circle()).overlay(Circle().strokeBorder(.red, lineWidth: 4)).accessibilityLabel("حد السرعة \(model.speedLimit)")
-                }
+                .foregroundStyle(model.isOver ? Color.red : Color.primary)
+                if let l = model.snap?.limit, l.value > 0 { LimitSign(value: l.value, exact: l.exact, size: 38) }
                 Divider().frame(height: 38)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(Phrases.duration(model.remainingTime)).font(.title3.weight(.bold))
@@ -180,8 +170,6 @@ struct NavOverlay: View {
         .padding(.horizontal, 14).padding(.vertical, 12)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
     }
-
-    private var over: Bool { model.speedLimit > 0 && model.speed * 3.6 > Double(model.speedLimit) + 5 }
 
     private func eta(_ s: Double) -> String {
         let f = DateFormatter()

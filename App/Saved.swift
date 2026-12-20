@@ -8,7 +8,7 @@ struct Mark: Codable, Identifiable, Hashable {
     var icon: String
     var color: Int
 
-    static let heart = "heart", camera = "camera"
+    static let heart = "heart"
     static let palette: [UIColor] = [
         UIColor(red: 0.89, green: 0.20, blue: 0.29, alpha: 1), UIColor(red: 0.91, green: 0.58, blue: 0.08, alpha: 1), UIColor(red: 0.16, green: 0.60, blue: 0.35, alpha: 1),
         UIColor(red: 0.12, green: 0.44, blue: 0.84, alpha: 1), UIColor(red: 0.50, green: 0.31, blue: 0.77, alpha: 1), UIColor(red: 0.84, green: 0.31, blue: 0.60, alpha: 1),
@@ -24,7 +24,6 @@ struct Mark: Codable, Identifiable, Hashable {
         Mark(id: "flag", name: "أبي أزورها", icon: "flag.fill", color: 2), Mark(id: "camp", name: "بر ومخيمات", icon: "tent.fill", color: 6),
         Mark(id: "coffee", name: "كوفيهات", icon: "cup.and.saucer.fill", color: 6), Mark(id: "food", name: "مطاعم", icon: "fork.knife", color: 1),
         Mark(id: "people", name: "أهل وربع", icon: "person.2.fill", color: 4), Mark(id: "work", name: "شغل", icon: "briefcase.fill", color: 3),
-        Mark(id: camera, name: "كاميرا سرعة", icon: "exclamationmark.triangle.fill", color: 7),
     ]
     var uiColor: UIColor { Self.palette[min(max(0, color), Self.palette.count - 1)] }
     var tint: Color { Color(uiColor: uiColor) }
@@ -50,6 +49,10 @@ final class SavedPlaces: ObservableObject {
     @Published var recents: [Place] { didSet { save(recents, "recents") } }
     @Published private(set) var items: [SavedItem] { didSet { save(items, "items") } }
     @Published private(set) var marks: [Mark] { didSet { save(marks, "marks") } }
+    /// بلاغات المستخدم: رادار، مطب، حفرة
+    @Published var reports: [Hazard] { didSet { save(reports, "reports") } }
+    /// رادارات من الخريطة قال المستخدم إنها مو موجودة
+    @Published var dismissed: Set<String> { didSet { save(Array(dismissed), "dismissed") } }
     /// علامات مخفية عن الخريطة
     @Published var hidden: Set<String> { didSet { save(Array(hidden), "hidden") } }
 
@@ -57,6 +60,8 @@ final class SavedPlaces: ObservableObject {
         home = Self.load("home"); work = Self.load("work"); car = Self.load("car")
         recents = Self.load("recents") ?? []
         marks = Self.load("marks") ?? Mark.defaults
+        reports = Self.load("reports") ?? []
+        dismissed = Set(Self.load("dismissed") ?? [String]())
         hidden = Set(Self.load("hidden") ?? [String]())
         if let saved: [SavedItem] = Self.load("items") { items = saved }
         else { items = (Self.load("favorites") ?? [Place]()).map { SavedItem(place: $0, title: $0.name, marks: ["star"]) } }  // من النسخة الأولى
@@ -110,12 +115,12 @@ final class SavedPlaces: ObservableObject {
 
     // MARK: مشاركة ونسخة احتياطية
 
-    struct Bundle: Codable { var marks: [Mark]; var items: [SavedItem] }
+    struct Bundle: Codable { var marks: [Mark]; var items: [SavedItem]; var reports: [Hazard]? }
 
-    func export(_ list: [SavedItem]) -> URL? {
+    func export(_ list: [SavedItem], reports: [Hazard]? = nil) -> URL? {
         let used = Set(list.flatMap(\.marks))
         let u = FileManager.default.temporaryDirectory.appending(path: "أماكن دربك.json")
-        guard let d = try? JSONEncoder().encode(Bundle(marks: marks.filter { used.contains($0.id) }, items: list)) else { return nil }
+        guard let d = try? JSONEncoder().encode(Bundle(marks: marks.filter { used.contains($0.id) }, items: list, reports: reports)) else { return nil }
         try? d.write(to: u)
         return u
     }
@@ -132,6 +137,9 @@ final class SavedPlaces: ObservableObject {
             if x.marks.isEmpty { x.marks = ["star"] }
             x.id = UUID()
             items.append(x); n += 1
+        }
+        for h in b.reports ?? [] where (28...31).contains(h.coord.lat) && (46...49).contains(h.coord.lon) && !reports.contains(where: { $0.kind == h.kind && Geo.distance($0.coord, h.coord) < 25 }) {
+            reports.append(h); n += 1
         }
         return n
     }
@@ -260,7 +268,7 @@ struct MarkEditor: View {
                         }
                     }
                 }
-                if saved.mark(mark.id) != nil, mark.id != Mark.heart, mark.id != Mark.camera {
+                if saved.mark(mark.id) != nil, mark.id != Mark.heart {
                     Button("احذف العلامة", role: .destructive) { saved.removeMark(mark); dismiss() }
                 }
             }
@@ -331,6 +339,7 @@ struct SavedView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Menu {
                         if !list.isEmpty, let u = saved.export(list) { ShareLink(filter == nil ? "شارك كل الأماكن" : "شارك هالقائمة", item: u) }
+                        if !saved.reports.isEmpty, let u = saved.export([], reports: saved.reports) { ShareLink("شارك راداراتي ومطباتي (\(saved.reports.count))", item: u) }
                         Button("استيراد من ملف", systemImage: "square.and.arrow.down") { importing = true }
                         Button("علامة جديدة", systemImage: "plus") { editMark = Mark(id: UUID().uuidString, name: "", icon: "bookmark.fill", color: 3) }
                     } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("خيارات")
@@ -340,7 +349,7 @@ struct SavedView: View {
             .sheet(item: $editMark) { MarkEditor(mark: $0) { saved.putMark($0) } }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { r in
                 guard case .success(let u) = r else { return }
-                note = saved.importFile(u).map { $0 == 0 ? "كل الأماكن اللي بالملف عندك من قبل." : "انضاف \($0) مكان." } ?? "الملف مو من تطبيق دربك."
+                note = saved.importFile(u).map { $0 == 0 ? "كل اللي بالملف عندك من قبل." : "انضاف \($0)." } ?? "الملف مو من تطبيق دربك."
             }
             .alert("استيراد", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) { Button("تمام") {} } message: { Text(note ?? "") }
         }

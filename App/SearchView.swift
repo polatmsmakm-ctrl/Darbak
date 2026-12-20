@@ -143,8 +143,16 @@ struct SettingsView: View {
                 Section {
                     Toggle("اختر الطريق الأسهل تلقائياً", isOn: $prefs.preferEasy)
                     Toggle("تجنّب الطرق السريعة", isOn: $prefs.avoidHighways)
-                    Toggle("تنبيه كاميرات السرعة", isOn: $prefs.cameras)
-                } header: { Text("الطريق") } footer: { Text("الأسهل يعني أقل مفارق ومخارج حتى لو زاد الوقت شوي. والكاميرات المسجلة قليلة ومو كلها؛ ضيف أي كاميرا تعرفها بعلامة «كاميرا سرعة» ونبهناك عليها.") }
+                } header: { Text("الطريق") } footer: { Text("الأسهل يعني أقل مفارق ومخارج حتى لو زاد الوقت شوي.") }
+                Section {
+                    Toggle("تنبيه الرادارات", isOn: $prefs.cameras)
+                    Toggle("تنبيه المطبات والحفر", isOn: $prefs.bumps)
+                    Toggle("لوحات السرعة على الخريطة", isOn: $prefs.limitSigns)
+                    Picker("نبهني إذا زدت عن الحد", selection: $prefs.speedMargin) {
+                        Text("مطفي").tag(-1); Text("مباشرة").tag(0); Text("بـ 5 كم/س").tag(5); Text("بـ 10 كم/س").tag(10); Text("بـ 20 كم/س").tag(20)
+                    }
+                    if !saved.dismissed.isEmpty { Button("رجّع الرادارات اللي خفيتها (\(saved.dismissed.count))") { saved.dismissed = [] } }
+                } header: { Text("الرادارات والسرعة") } footer: { Text("الرادارات المسجلة قليلة ومو كلها. إذا مريت على رادار أو مطب ناقص اضغط «بلّغ» وبينبهك عليه المرة الجاية. حد السرعة اللي عليه ≈ تقديري، فاتبع اللوحات.") }
                 Section("شكل الخريطة") {
                     Picker("المظهر", selection: $prefs.theme) { Text("تلقائي").tag(0); Text("نهاري").tag(1); Text("ليلي").tag(2) }.pickerStyle(.segmented)
                 }

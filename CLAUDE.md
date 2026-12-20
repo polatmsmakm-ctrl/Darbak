@@ -6,3 +6,5 @@
 - `tools/make_style.py` يولّد `style-light.json` و`style-dark.json`. عدّل السكربت، مو الـJSON.
 - الصور وسجل السواقة التجريبية في فرع `ci-shots`، والـIPA في `ipa-build`.
 - لازم يبقى زر نسب المصدر (OpenStreetMap) ظاهر على الخريطة.
+- `Hazard.swift`: الرادارات والمطبات والسواقة الحرة (`FreeDriver`). المصدر OpenStreetMap وبلاغات المستخدم فقط؛ لا تضف قواعد بيانات تطبيقات ثانية مثل Radarbot.
+- الخريطة الأساسية بدون نت: workflow `Offline basemap` يبني `kuwait.pmtiles` والخطوط في فرع `ci-basemap`.

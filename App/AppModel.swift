@@ -5,7 +5,7 @@ import SwiftUI
 
 @MainActor
 final class AppModel: NSObject, ObservableObject {
-    enum Phase: Equatable { case browse, preview, navigating }
+    enum Phase: Equatable { case browse, preview, navigating, driving }
 
     @Published private(set) var phase = Phase.browse
     @Published private(set) var loading = true
@@ -39,7 +39,14 @@ final class AppModel: NSObject, ObservableObject {
     private let speaker = Speaker()
 
     private(set) var index: PlaceIndex?
-    private var cameras: [SpeedCamera] = []
+    private var hazards: [Hazard] = []
+    private var driver: FreeDriver?
+    private var driveRoute: Route?
+    private var overCount = 0
+    private var lastOver = Date.distantPast
+    @Published var tappedHazard: Hazard?
+    /// طرق فيها كاميرات من نقطة إلى نقطة (إعلان الإدارة العامة للمرور، مارس 2025)
+    private let averageRoads: Set<String> = ["جسر الشيخ جابر الأحمد الصباح", "شارع التعاون", "طريق الفحيحيل السريع"]
     private var router: Router?
     private var navigator: Navigator?
     private var started = false
@@ -56,7 +63,7 @@ final class AppModel: NSObject, ObservableObject {
     private var lastReroute = Date.distantPast
 
     /// المسار اللي نمشي عليه الحين (أو المختار بالمعاينة)
-    var route: Route? { legs.indices.contains(leg) ? legs[leg] : legs.first }
+    var route: Route? { phase == .driving ? driveRoute : legs.indices.contains(leg) ? legs[leg] : legs.first }
     var totalDistance: Double { legs.reduce(0) { $0 + $1.distance } }
     var totalDuration: Double { legs.reduce(0) { $0 + $1.duration } }
     var totalForks: Int { legs.reduce(0) { $0 + $1.decisions } }
@@ -80,7 +87,11 @@ final class AppModel: NSObject, ObservableObject {
             guard let self, self.phase == .browse, let x = self.saved.items.first(where: { $0.id == id }) else { return }
             self.select(x.place, remember: false, fly: false)
         }
-        map.onUserMoved = { [weak self] in if self?.phase == .navigating { self?.following = false } }
+        map.onTapHazard = { [weak self] k in
+            guard let self else { return }
+            self.tappedHazard = self.allHazards.first { $0.key == k }
+        }
+        map.onUserMoved = { [weak self] in if self?.phase == .navigating || self?.phase == .driving { self?.following = false } }
         map.apply(lineWidth: prefs.lineWidth, branches: prefs.showBranches)
         map.setBottomMargin(96)
         refreshSaved()
@@ -96,33 +107,51 @@ final class AppModel: NSObject, ObservableObject {
 
     private func load() async {
         let b = Bundle.main
-        let r = await Task.detached(priority: .userInitiated) { () -> (Router, PlaceIndex, [SpeedCamera])? in
+        let r = await Task.detached(priority: .userInitiated) { () -> (Router, PlaceIndex, [Hazard])? in
             guard let g = b.url(forResource: "kuwait", withExtension: "graph"), let t = b.url(forResource: "places", withExtension: "tsv"),
                   let graph = try? RoadGraph(contentsOf: g), let tsv = try? String(contentsOf: t, encoding: .utf8) else { return nil }
-            let c = b.url(forResource: "cameras", withExtension: "tsv").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
-            return (Router(graph: graph), PlaceIndex(tsv: tsv), SpeedCamera.load(tsv: c))
+            let c = b.url(forResource: "hazards", withExtension: "tsv").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+            return (Router(graph: graph), PlaceIndex(tsv: tsv), Hazard.load(tsv: c))
         }.value
         loading = false
         guard let r else { message = "ملف الشوارع ناقص. ثبّت التطبيق من جديد."; return }
         router = r.0
         index = r.1
-        cameras = r.2
-        showCameras()
+        hazards = r.2
+        showHazards()
         #if targetEnvironment(simulator)
         await demo()
         #endif
     }
 
-    func showCameras() { map.setCameras(prefs.cameras ? cameras.map(\.coord) : []) }
+    func showHazards() { map.setHazards(allHazards); map.showLimits(prefs.limitSigns) }
 
     func refreshSaved() {
         map.setSaved(saved.items, marks: saved.marks, hidden: saved.hidden, home: saved.home, work: saved.work, car: saved.car)
     }
 
-    /// الكاميرات المسجلة + اللي علّمها المستخدم بنفسه
-    private var allCameras: [SpeedCamera] {
-        guard prefs.cameras else { return [] }
-        return cameras + saved.items.filter { $0.marks.contains(Mark.camera) }.map { SpeedCamera(coord: $0.place.coord, limit: 0) }
+    /// المسجلة بالخريطة (إلا اللي خفاها المستخدم) + بلاغاته
+    private var allHazards: [Hazard] {
+        (hazards.filter { !saved.dismissed.contains($0.key) } + saved.reports).filter { $0.isCamera ? prefs.cameras : prefs.bumps }
+    }
+
+    func isReport(_ h: Hazard) -> Bool { saved.reports.contains { $0.key == h.key } }
+
+    /// بلاغ من السايق. بالسواقة ناخذ مكان السيارة واتجاهها.
+    func report(_ kind: Hazard.Kind, at c: Coord? = nil) {
+        let driving = phase == .navigating || phase == .driving
+        guard let p = c ?? (driving ? snap?.point : nil) ?? here else { message = "ما لقينا موقعك الحين."; return }
+        let l = driving && c == nil ? (snap?.limit ?? (0, false)) : (0, false)
+        let isCam = kind == .camera || kind == .redlight
+        saved.reports.append(Hazard(coord: p, kind: kind, limit: isCam && l.exact ? l.value : 0, heading: driving && c == nil ? snap?.bearing : nil))
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        flash("انحفظ، وبينبهك المرة الجاية")
+    }
+
+    func undoReport() { if !saved.reports.isEmpty { saved.reports.removeLast() } }
+
+    func removeHazard(_ h: Hazard) {
+        if isReport(h) { saved.reports.removeAll { $0.key == h.key } } else { saved.dismissed.insert(h.key) }
     }
 
     private func moved(_ l: CLLocation) {
@@ -131,6 +160,8 @@ final class AppModel: NSObject, ObservableObject {
         if phase == .navigating, !simulating, !finished, let nav = navigator {
             let s = nav.update(c, speed: max(0, l.speed), heading: l.course, accuracy: l.horizontalAccuracy)
             if s.offRoute { reroute(c, heading: l.speed > 2 ? l.course : -1) } else { show(s, speed: max(0, l.speed)) }
+        } else if phase == .driving {
+            drive(c, speed: max(0, l.speed), heading: l.course, accuracy: l.horizontalAccuracy)
         } else if !centeredOnce, phase == .browse, selected == nil, inKuwait(c) {
             centeredOnce = true
             map.fly(to: c, zoom: 14.5)
@@ -147,7 +178,7 @@ final class AppModel: NSObject, ObservableObject {
     // MARK: التصفح
 
     func recenter() {
-        if phase == .navigating { following = true; return }
+        if phase == .navigating || phase == .driving { following = true; return }
         if let c = here { map.fly(to: c, zoom: 15.5) }
         else if location.denied { message = "فعّل الموقع: الإعدادات ← دربك ← الموقع." }
         else { message = location.coord == nil ? "لسه ما لقينا موقعك." : "موقعك الحالي خارج الكويت." }
@@ -364,17 +395,64 @@ final class AppModel: NSObject, ObservableObject {
             location.navigation(true)
             if let l = location.last { moved(l) }
         }
-        if link == nil {
-            let k = CADisplayLink(target: self, selector: #selector(tick))
-            k.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 60, preferred: 30)
-            k.add(to: .main, forMode: .common)
-            link = k
+        startLink()
+    }
+
+    private func startLink() {
+        guard link == nil else { return }
+        let k = CADisplayLink(target: self, selector: #selector(tick))
+        k.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 60, preferred: 30)
+        k.add(to: .main, forMode: .common)
+        link = k
+    }
+
+    // MARK: وضع السواقة بدون وجهة
+
+    func startDriving() {
+        guard let router else { return }
+        guard let c = here else { recenter(); return }
+        deselect()
+        show(category: nil)
+        driver = FreeDriver(router: router, hazards: allHazards, averageRoads: averageRoads)
+        driveRoute = nil
+        snap = nil
+        following = true
+        phase = .driving
+        UIApplication.shared.isIdleTimerDisabled = true
+        map.setBottomMargin(150)
+        location.navigation(true)
+        cam = (16, 40, location.last.map { max(0, $0.course) } ?? 0)
+        map.fly(to: c, zoom: 16)
+        trace("drive")
+        if let l = location.last { moved(l) }
+        startLink()
+    }
+
+    private func drive(_ c: Coord, speed v: Double, heading: Double, accuracy: Double) {
+        guard let d = driver, let s = d.update(c, speed: v, heading: heading, accuracy: accuracy), let r = d.nav?.route else {
+            snap = nil; driveRoute = nil
+            map.setPuck(nil); map.showUser(true)
+            if following { map.fly(to: c, zoom: 16.5) }
+            return
         }
+        map.showUser(false)
+        if r.legs != driveRoute?.legs || r.distance != driveRoute?.distance { driveRoute = r; shown = s.progress; fromD = shown }
+        show(s, speed: v)
+    }
+
+    /// تنبيه تعدي السرعة: بس إذا الحد مسجل فعلاً، ومرة كل 45 ثانية
+    private func checkSpeed(_ s: NavSnapshot) {
+        guard prefs.speedMargin >= 0, s.limit.exact, speed * 3.6 > Double(s.limit.value + prefs.speedMargin) + 1 else { overCount = 0; return }
+        overCount += 1
+        guard overCount >= 3, s.say == nil, Date().timeIntervalSince(lastOver) > 45 else { return }
+        lastOver = Date()
+        trace("over \(Int(speed * 3.6)) limit \(s.limit.value)")
+        if prefs.voice { speaker.say("خفف السرعة، الحد \(s.limit.value)") }
     }
 
     private func begin() {
         guard let r = route else { return }
-        navigator = Navigator(route: r, cameras: allCameras)
+        navigator = Navigator(route: r, hazards: allHazards, graph: router?.graph, averageRoads: averageRoads)
         shown = 0; fromD = 0; toD = 0; fixTime = CACurrentMediaTime(); frame = 0
         map.setPin(destination?.coord)
         show(navigator!.advance(to: 0, speed: 0), speed: 0)
@@ -397,10 +475,11 @@ final class AppModel: NSObject, ObservableObject {
         // نتوقع موقع السيارة لين القراءة الجاية، عشان السهم ما يتأخر عند المفرق
         toD = max(shown, min(route?.distance ?? 0, s.progress + v))
         fixTime = CACurrentMediaTime()
-        if let r = route {
+        if phase == .navigating, let r = route {
             let ahead = r.maneuvers.filter { $0.at > s.progress - 60 && $0.at < s.progress + 2500 }.prefix(4)
             map.setJunctions(Array(ahead))
         }
+        if !simulating { checkSpeed(s) }
         if let t = s.say { trace("say: \(t)"); if prefs.voice { speaker.say(t) } }
         if s.arrived, !finished {
             finished = true
@@ -411,19 +490,18 @@ final class AppModel: NSObject, ObservableObject {
     /// مسافة بداية عرض تكبير المفرق
     var junctionRange: Double { max(260, min(650, speed * 17)) }
 
-    /// حد السرعة المسجل للشارع الحالي، 0 = غير معروف
-    var speedLimit: Int {
-        guard let r = route, let s = snap, let g = router?.graph else { return 0 }
-        return g.speedLimit(r.legs[r.leg(at: s.progress)])
+    var isOver: Bool {
+        guard let l = snap?.limit, l.value > 0 else { return false }
+        return speed * 3.6 > Double(l.value) + 3
     }
 
     @objc private func tick() {
-        guard phase == .navigating, let r = route else { return }
+        guard phase == .navigating || phase == .driving, let r = route else { return }
         let t = min(1.15, CACurrentMediaTime() - fixTime)
         shown = fromD + (toD - fromD) * t
         let p = r.coord(at: shown), h = r.bearing(at: shown + 4)
         map.setPuck(p, bearing: h)
-        if frame % 6 == 0 {
+        if frame % 6 == 0, phase == .navigating {
             map.setRoute(r.slice(shown, r.distance) + laterLegs.flatMap(\.points))
             map.setTraveled(r.slice(max(0, shown - 1500), shown))
         }
@@ -439,7 +517,7 @@ final class AppModel: NSObject, ObservableObject {
         cam.heading += Geo.turn(from: cam.heading, to: h) * 0.12
         if cam.heading < 0 { cam.heading += 360 } else if cam.heading >= 360 { cam.heading -= 360 }
         let height = map.view.bounds.height
-        map.follow(p, zoom: cam.zoom, pitch: cam.pitch, heading: cam.heading, top: height * 0.6, bottom: 110)
+        map.follow(p, zoom: cam.zoom, pitch: cam.pitch, heading: cam.heading, top: height * (phase == .driving ? 0.45 : 0.6), bottom: phase == .driving ? 190 : 110)
     }
 
     private func simStep() {
@@ -488,6 +566,8 @@ final class AppModel: NSObject, ObservableObject {
         location.navigation(false)
         UIApplication.shared.isIdleTimerDisabled = false
         navigator = nil
+        driver = nil
+        driveRoute = nil
         snap = nil
         simulating = false
         finished = false
@@ -520,6 +600,13 @@ final class AppModel: NSObject, ObservableObject {
             refreshSaved()
             return
         }
+        if mode == "free" {
+            location.start()
+            while location.coord == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            startDriving()
+            return
+        }
+        if mode == "zoom", let p = e["DARBAK_TO"].flatMap(PlaceIndex.parseCoordinate) { map.fly(to: p, zoom: Double(e["DARBAK_ZOOM"] ?? "15") ?? 15); return }
         if mode == "category" { show(category: e["DARBAK_KIND"] ?? "restaurant"); return }
         guard mode != "home", let to = e["DARBAK_TO"], let dest = find(to) else { return }
         select(dest)

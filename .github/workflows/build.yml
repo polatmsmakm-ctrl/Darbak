@@ -17,7 +17,8 @@ jobs:
           git show FETCH_HEAD:kuwait.graph > App/Resources/kuwait.graph
           git show FETCH_HEAD:places.tsv > App/Resources/places.tsv
           git show FETCH_HEAD:poi.geojson > App/Resources/poi.geojson
-          git show FETCH_HEAD:cameras.tsv > App/Resources/cameras.tsv
+          git show FETCH_HEAD:hazards.tsv > App/Resources/hazards.tsv
+          git show FETCH_HEAD:limits.geojson > App/Resources/limits.geojson
           git fetch --depth 1 origin ci-basemap
           git show FETCH_HEAD:kuwait.pmtiles > App/Resources/kuwait.pmtiles
           git archive FETCH_HEAD fonts | tar x -C App/Resources
@@ -58,7 +59,8 @@ jobs:
           git show FETCH_HEAD:kuwait.graph > App/Resources/kuwait.graph
           git show FETCH_HEAD:places.tsv > App/Resources/places.tsv
           git show FETCH_HEAD:poi.geojson > App/Resources/poi.geojson
-          git show FETCH_HEAD:cameras.tsv > App/Resources/cameras.tsv
+          git show FETCH_HEAD:hazards.tsv > App/Resources/hazards.tsv
+          git show FETCH_HEAD:limits.geojson > App/Resources/limits.geojson
           git fetch --depth 1 origin ci-basemap
           git show FETCH_HEAD:kuwait.pmtiles > App/Resources/kuwait.pmtiles
           git archive FETCH_HEAD fonts | tar x -C App/Resources

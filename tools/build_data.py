@@ -237,7 +237,7 @@ def main(src, out, clip=True, overture=None, atp=None):
     roads, usage, coords = [], collections.Counter(), {}
     blocked, places, areas, restr, rings = set(), [], [], [], []
     addr = collections.Counter()
-    cams, camlim = {}, {}
+    cams, camlim, bumps = {}, {}, []
 
     fp = osmium.FileProcessor(src).with_locations().with_areas()
     for o in fp:
@@ -252,6 +252,8 @@ def main(src, out, clip=True, overture=None, atp=None):
                     addr[k.k] += 1
             if t.get("highway") == "speed_camera" or (t.get("enforcement") == "maxspeed"):
                 cams[o.id] = [o.location.lat, o.location.lon, parse_speed(t.get("maxspeed")) or 0]
+            if t.get("traffic_calming") in ("bump", "hump", "table", "cushion", "mini_bumps", "rumble_strip", "dip"):
+                bumps.append((o.location.lat, o.location.lon))
             nm = t.get("name") or t.get("name:ar") or t.get("name:en")
             auto = None if nm else unnamed(t)
             if nm or auto:
@@ -523,10 +525,26 @@ def main(src, out, clip=True, overture=None, atp=None):
     for la, lo, lm in cams.values():
         if (not border or border.contains(la, lo)) and all(hav((la, lo), c[:2]) > 25 for c in uniq):
             uniq.append((la, lo, lm))
-    with open(f"{out}/cameras.tsv", "w") as f:
+    bumps = [b for b in bumps if not border or border.contains(*b)]
+    with open(f"{out}/hazards.tsv", "w") as f:
         for c in uniq:
-            f.write(f"{c[0]:.6f}\t{c[1]:.6f}\t{c[2]}\n")
-    stats["cameras"] = len(uniq)
+            f.write(f"{c[0]:.6f}\t{c[1]:.6f}\tcamera\t{c[2]}\n")
+        for b in bumps:
+            f.write(f"{b[0]:.6f}\t{b[1]:.6f}\tbump\t0\n")
+    stats["cameras"], stats["bumps"] = len(uniq), len(bumps)
+    # لوحات السرعة على الخريطة: وحدة كل كيلو ونص تقريباً لكل طريق واتجاه
+    put = collections.defaultdict(list)
+    for e in sorted(edges, key=lambda e: e[3]["cls"]):
+        inf = e[3]
+        if inf["limit"] and not inf["flags"] & F_LINK and inf["cls"] <= 6 and inf["limit"] >= 20:
+            m = e[2][len(e[2]) // 2]
+            gap = 1500 if inf["cls"] <= 2 else 700
+            if all(hav(m, x) > gap for x in put[(inf["limit"], inf["name"] or inf["cls"])]):
+                put[(inf["limit"], inf["name"] or inf["cls"])].append(m)
+    signs = [(m, k[0]) for k, v in put.items() for m in v]
+    with open(f"{out}/limits.geojson", "w") as f:
+        f.write('{"type":"FeatureCollection","features":[' + ",".join('{"type":"Feature","properties":{"v":%d},"geometry":{"type":"Point","coordinates":[%.5f,%.5f]}}' % (v, m[1], m[0]) for m, v in signs) + "]}")
+    stats["limit_signs"] = len(signs)
     with open(f"{out}/signs.txt", "w", encoding="utf-8") as f:
         f.write("\n".join(sorted({e[3]["dest"] for e in edges if e[3]["dest"]})))
     print(json.dumps(stats, ensure_ascii=False, indent=1))

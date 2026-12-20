@@ -185,8 +185,8 @@ public final class PlaceIndex: @unchecked Sendable {
                 score += best
             }
             guard ok else { continue }
-            score -= Double(max(0, keys[i].count - qs.count - pairs.count * 2)) * 0.5
-            score += weight[i] * 0.15
+            score -= min(2, Double(max(0, keys[i].count - qs.count - pairs.count * 2)) * 0.5)
+            score += weight[i] * 0.2
             switch places[i].kind {
             case "coop": score += 1
             case "area": score += 5

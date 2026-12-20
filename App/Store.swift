@@ -11,6 +11,10 @@ final class Prefs: ObservableObject {
     @Published var junctionCard: Bool { didSet { d.set(junctionCard, forKey: "junctionCard") } }
     @Published var autoZoom: Bool { didSet { d.set(autoZoom, forKey: "autoZoom") } }
     @Published var cameras: Bool { didSet { d.set(cameras, forKey: "cameras") } }
+    @Published var bumps: Bool { didSet { d.set(bumps, forKey: "bumps") } }
+    @Published var limitSigns: Bool { didSet { d.set(limitSigns, forKey: "limitSigns") } }
+    /// ينبه إذا زدت عن الحد بهالمقدار، -1 = مطفي
+    @Published var speedMargin: Int { didSet { d.set(speedMargin, forKey: "speedMargin") } }
     @Published var avoidHighways: Bool { didSet { d.set(avoidHighways, forKey: "avoidHighways") } }
     /// الطريق الأسهل هو المختار تلقائياً
     @Published var preferEasy: Bool { didSet { d.set(preferEasy, forKey: "preferEasy") } }
@@ -18,12 +22,15 @@ final class Prefs: ObservableObject {
     @Published var theme: Int { didSet { d.set(theme, forKey: "theme") } }
 
     init() {
-        d.register(defaults: ["lineWidth": 5.0, "showBranches": true, "voice": true, "junctionCard": true, "autoZoom": true, "cameras": true, "theme": 0])
+        d.register(defaults: ["lineWidth": 5.0, "showBranches": true, "voice": true, "junctionCard": true, "autoZoom": true, "cameras": true, "bumps": true, "limitSigns": true, "speedMargin": 10, "theme": 0])
         lineWidth = d.double(forKey: "lineWidth")
         showBranches = d.bool(forKey: "showBranches")
         voice = d.bool(forKey: "voice")
         junctionCard = d.bool(forKey: "junctionCard")
         autoZoom = d.bool(forKey: "autoZoom")
+        bumps = d.bool(forKey: "bumps")
+        limitSigns = d.bool(forKey: "limitSigns")
+        speedMargin = d.integer(forKey: "speedMargin")
         cameras = d.bool(forKey: "cameras")
         avoidHighways = d.bool(forKey: "avoidHighways")
         preferEasy = d.bool(forKey: "preferEasy")

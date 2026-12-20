@@ -8,7 +8,7 @@ extension Color {
 }
 
 enum Sheet: String, Identifiable {
-    case search, origin, stop, settings, steps, home, work, saved, marks, satellite, traffic, along
+    case search, origin, stop, settings, steps, home, work, saved, marks, satellite, traffic, along, report
     var id: String { rawValue }
 }
 
@@ -26,6 +26,7 @@ struct RootView: View {
             case .browse: BrowseOverlay(sheet: $sheet)
             case .preview: PreviewOverlay(sheet: $sheet)
             case .navigating: NavOverlay(sheet: $sheet)
+            case .driving: DriveOverlay(sheet: $sheet)
             }
             if model.loading || model.busy {
                 ProgressView(model.loading ? "نجهّز شوارع الكويت…" : "نحسب الطريق…")
@@ -51,6 +52,7 @@ struct RootView: View {
             case .satellite: AppleMapView(center: model.selected?.coord ?? model.map.center, pin: model.selected, style: 0)
             case .traffic: AppleMapView(center: model.selected?.coord ?? model.map.center, pin: model.selected, style: 1)
             case .along: AlongView()
+            case .report: ReportView()
             }
         }
         .alert("تنبيه", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
@@ -64,11 +66,18 @@ struct RootView: View {
         }
         #endif
         .onAppear { model.map.setDark(scheme == .dark) }
-        .onReceive(saved.objectWillChange) { _ in DispatchQueue.main.async { model.refreshSaved() } }
+        .onReceive(saved.objectWillChange) { _ in DispatchQueue.main.async { model.refreshSaved(); model.showHazards() } }
         .onChange(of: scheme) { _, s in model.map.setDark(s == .dark) }
         .onChange(of: prefs.lineWidth) { _, w in model.map.apply(lineWidth: w, branches: prefs.showBranches) }
         .onChange(of: prefs.showBranches) { _, b in model.map.apply(lineWidth: prefs.lineWidth, branches: b) }
-        .onChange(of: prefs.cameras) { _, _ in model.showCameras() }
+        .onChange(of: prefs.cameras) { _, _ in model.showHazards() }
+        .onChange(of: prefs.bumps) { _, _ in model.showHazards() }
+        .onChange(of: prefs.limitSigns) { _, _ in model.showHazards() }
+        .confirmationDialog(model.tappedHazard.map { $0.name + ($0.limit > 0 ? "، الحد \($0.limit)" : "") } ?? "", isPresented: Binding(get: { model.tappedHazard != nil }, set: { if !$0 { model.tappedHazard = nil } }), titleVisibility: .visible) {
+            if let h = model.tappedHazard {
+                Button(model.isReport(h) ? "احذف بلاغي" : "مو موجود، اخفه", role: .destructive) { model.removeHazard(h) }
+            }
+        }
         .onChange(of: prefs.avoidHighways) { _, _ in if model.phase == .preview { model.preview() } }
     }
 }
@@ -144,6 +153,13 @@ struct BrowseOverlay: View {
                     }
                     .accessibilityLabel("طبقات الخريطة")
                     RoundButton(icon: "location.fill", label: "موقعي", tint: .route) { model.recenter() }
+                    if model.selected == nil, model.category == nil {
+                        Button { model.startDriving() } label: {
+                            VStack(spacing: 1) { Image(systemName: "gauge.with.needle.fill").font(.system(size: 19, weight: .semibold)); Text("سواقة").font(.system(size: 11, weight: .semibold)) }
+                                .foregroundStyle(.white).frame(width: 56, height: 56).background(Color.route, in: Circle())
+                        }
+                        .accessibilityLabel("وضع السواقة: رادارات وسرعة بدون وجهة")
+                    }
                 }
             }
             .padding(.horizontal, 14)
@@ -280,6 +296,9 @@ struct PlaceCard: View {
                 open("https://www.google.com/maps/search/?api=1&query=" + (q.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ll))
             }
             Button("صورة الشارع بقوقل", systemImage: "binoculars") { open("https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=\(ll)") }
+            Menu("بلّغ هني عن…", systemImage: "exclamationmark.bubble") {
+                ForEach(ReportView.kinds, id: \.0) { k, n in Button(n, systemImage: k.symbol) { model.report(k, at: place.coord) } }
+            }
             Button("شوفه من القمر الصناعي", systemImage: "globe.asia.australia") { sheet = .satellite }
             ShareLink("مشاركة الموقع", item: URL(string: "https://maps.apple.com/?ll=\(ll)")!)
             Divider()

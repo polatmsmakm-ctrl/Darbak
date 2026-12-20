@@ -10,6 +10,7 @@ let index = PlaceIndex(tsv: try String(contentsOf: dir.appendingPathComponent("p
 print(String(format: "load %.2fs  edges %d  places %d", Date().timeIntervalSince(t0), graph.edgeCount, index.places.count))
 let router = Router(graph: graph)
 if args.count > 3, args[2] == "find" { find(index, Array(args[3...])); exit(0) }
+if args.count > 3, args[2] == "free" { freeDrive(router, index, Hazard.load(tsv: try String(contentsOf: dir.appendingPathComponent("hazards.tsv"), encoding: .utf8)), count: Int(args[3])!); exit(0) }
 if args.count > 3, args[2] == "alt" { try alternatives(router, index, Array(args[3...])); exit(0) }
 if args.count > 3, args[2] == "wrong" { wrongTurns(router, index, count: Int(args[3])!); exit(0) }
 if args.count > 3, args[2] == "sweep" { sweep(router, index, count: Int(args[3])!); exit(0) }

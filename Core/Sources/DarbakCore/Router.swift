@@ -315,7 +315,38 @@ public final class Router: @unchecked Sendable {
         return build(legs, starts[si].snap, goal)
     }
 
-    private func build(_ legs: [UInt32], _ s: RoadGraph.Snap, _ goal: RoadGraph.Snap) -> Route {
+    /// امتداد الشارع قدام السيارة بدون وجهة (يتبع أقرب امتداد مستقيم)
+    func ahead(from p: Coord, heading: Double?, meters: Double) -> Route? {
+        let g = graph
+        var best: (s: RoadGraph.Snap, d: UInt32, score: Double)?
+        for s in g.nearby(p, radius: 40, limit: 14) {
+            for d in [UInt32(s.edge * 2), UInt32(s.edge * 2 + 1)] where g.allowed(d) {
+                var score = s.distance
+                if let h = heading {
+                    let off = abs(Geo.turn(from: h, to: bearing(d, at: s.along)))
+                    if off > 50 { continue }
+                    score += off / 4
+                }
+                if best == nil || score < best!.score { best = (s, d, score) }
+            }
+        }
+        guard let b = best else { return nil }
+        var legs = [b.d], len = g.reversed(b.d) ? b.s.along : Double(g.length[b.s.edge]) - b.s.along
+        while len < meters, let u = legs.last {
+            let h = g.endBearing(u), link = g.has(u, RoadGraph.Flags.link)
+            let next = g.leaving(g.head(u)).filter { $0 != u ^ 1 && !legs.contains($0) }.map { d -> (UInt32, Double) in
+                let a = abs(Geo.turn(from: h, to: g.startBearing(d)))
+                // على الطريق الرئيسي نفترض إنك مكمّل، مو طالع بالمخرج
+                return (d, a + (!link && g.has(d, RoadGraph.Flags.link) ? 25 : 0) + (g.nameIx[g.edge(d)] == g.nameIx[g.edge(u)] ? 0 : 8))
+            }.min { $0.1 < $1.1 }
+            guard let n = next, n.1 < 75 else { break }
+            legs.append(n.0); len += Double(g.length[g.edge(n.0)])
+        }
+        let l = legs[legs.count - 1], e = g.edge(l), end = g.reversed(l) ? 0 : Double(g.length[e])
+        return build(legs, b.s, RoadGraph.Snap(edge: e, along: end, point: g.nodeCoord(g.head(l)), distance: 0), plain: true)
+    }
+
+    private func build(_ legs: [UInt32], _ s: RoadGraph.Snap, _ goal: RoadGraph.Snap, plain: Bool = false) -> Route {
         var pts: [Coord] = [], cum: [Double] = [], starts: [Double] = [], times: [Double] = []
         var total = 0.0
         for (i, d) in legs.enumerated() {
@@ -356,7 +387,12 @@ public final class Router: @unchecked Sendable {
         // وقت واقعي: الإشارات واللفات داخل المناطق
         let duration = times.reduce(0, +)
         var r = Route(legs: legs, legStart: starts, points: pts, cumulative: cum, distance: total, duration: duration, legTime: times)
-        r.maneuvers = Guide(graph: graph).maneuvers(for: r)
+        if !plain { r.maneuvers = Guide(graph: graph).maneuvers(for: r) }
         return r
     }
+}
+
+extension Router {
+    /// سرعة الشارع بالمتر/ثانية عند نقطة من المسار (لأدوات الفحص)
+    public func seconds10(_ r: Route, _ d: Double) -> Double { 1 / max(0.02, seconds(r.legs[r.leg(at: d)], 1)) }
 }

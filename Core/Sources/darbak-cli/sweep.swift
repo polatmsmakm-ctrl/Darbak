@@ -97,3 +97,30 @@ func alternatives(_ router: Router, _ index: PlaceIndex, _ names: [String]) thro
         i += 2
     }
 }
+
+/// سواقة حرة على مشاوير حقيقية: هل نعرف الشارع الصح؟ وكم تنبيه يطلع؟
+func freeDrive(_ router: Router, _ index: PlaceIndex, _ hazards: [Hazard], count: Int) {
+    let pool = index.places.filter { ["mosque", "mall", "restaurant", "fuel"].contains($0.kind) }
+    var right = 0, all = 0, none = 0, said: [String: Int] = [:], km = 0.0, exact = 0, est = 0, rematch = 0, sec = 0.0
+    for _ in 0..<count {
+        guard let r = try? router.route(from: pool.randomElement()!.coord, to: pool.randomElement()!.coord), r.distance > 3000 else { continue }
+        let f = FreeDriver(router: router, hazards: hazards)
+        var d = 0.0, last: Navigator?
+        km += r.distance / 1000
+        while d < r.distance {
+            let v = max(5, router.seconds10(r, d)), p = r.coord(at: d)
+            let g = Coord(p.lat + .random(in: -0.00004...0.00004), p.lon + .random(in: -0.00004...0.00004)), t = Date()
+            let s = f.update(g, speed: v, heading: r.bearing(at: d), accuracy: 8)
+            sec = max(sec, Date().timeIntervalSince(t))
+            if f.nav !== last { rematch += 1; last = f.nav }
+            all += 1
+            if let s {
+                if s.road == router.graph.name(r.legs[r.leg(at: d)]) || Geo.distance(s.point, p) < 10 { right += 1 }
+                if s.limit.value > 0 { if s.limit.exact { exact += 1 } else { est += 1 } }
+                if let x = s.say { said[x.components(separatedBy: " ").prefix(2).joined(separator: " "), default: 0] += 1 }
+            } else { none += 1 }
+            d += v
+        }
+    }
+    print("km \(Int(km)) fixes \(all) right road \(right * 100 / all)% none \(none) rematch \(rematch) limit exact \(exact * 100 / all)% est \(est * 100 / all)% slowest \(Int(sec * 1000)) ms\nsaid \(said)")
+}

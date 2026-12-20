@@ -41,6 +41,17 @@ shot 24-dark-map 14 DARBAK_DEMO=home
 rm -f "$(xcrun simctl get_app_container $ID $APP data)/Documents/nav.log"
 shot 25-trip 75 DARBAK_DEMO=trip "DARBAK_FROM=$J" "DARBAK_STOP=جمعية السرة" "DARBAK_TO=مجمع 360"
 cp "$(xcrun simctl get_app_container $ID $APP data)/Documents/nav.log" "$OUT/trip.log"; cat "$OUT/trip.log"
+shot 26-limits 16 DARBAK_DEMO=zoom "DARBAK_TO=29.2885, 48.0730" DARBAK_ZOOM=14.3
+shot 27-report 14 DARBAK_DEMO=home DARBAK_SHEET=report
+# وضع السواقة: بدون وجهة، ونمر على رادار وإحنا فوق الحد
+rm -f "$(xcrun simctl get_app_container $ID $APP data)/Documents/nav.log"
+xcrun simctl privacy $ID grant location $APP
+xcrun simctl location $ID set "$(head -1 tools/radar_drive.txt)"
+shot 28-drive 12 DARBAK_DEMO=free
+xcrun simctl location $ID start --speed=36 --interval=1 - < tools/radar_drive.txt
+sleep 22; xcrun simctl io $ID screenshot --type=jpeg "$OUT/29-radar.jpg" > /dev/null 2>&1
+sleep 26; xcrun simctl location $ID clear
+cp "$(xcrun simctl get_app_container $ID $APP data)/Documents/nav.log" "$OUT/free.log"; cat "$OUT/free.log"
 # سواقة حقيقية بالـGPS: السايق يفوّت المخرج، ولازم التطبيق يغيّر الطريق
 xcrun simctl privacy $ID grant location $APP
 xcrun simctl location $ID set "$(head -1 tools/missed_exit.txt)"

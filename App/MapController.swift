@@ -16,6 +16,7 @@ final class MapController: NSObject {
     /// رقم المكان المضغوط بالفهرس، أو nil إذا ضغط على فراغ
     var onTap: ((Int?) -> Void)?
     var onTapSaved: ((UUID) -> Void)?
+    var onTapHazard: ((String) -> Void)?
     var onUserMoved: (() -> Void)?
     var onHeading: ((Double) -> Void)?
 
@@ -24,6 +25,7 @@ final class MapController: NSObject {
     private var shapes: [String: MLNShape] = [:]
     private var lineWidth = 5.0
     private var branchesVisible = true
+    private var limitsVisible = true
     private var markList: [Mark] = []
     private var category: String?
     private var original: NSPredicate?
@@ -108,8 +110,19 @@ final class MapController: NSObject {
 
     func setAlternates(_ l: [[Coord]]) { set("alternates", MLNShapeCollectionFeature(shapes: l.filter { $0.count > 1 }.map(line))) }
 
-    func setCameras(_ c: [Coord]) {
-        set("cameras", MLNShapeCollectionFeature(shapes: c.map { let f = MLNPointFeature(); f.coordinate = $0.cl; return f }))
+    /// الرادارات والمطبات، id = مفتاح المكان
+    func setHazards(_ l: [Hazard]) {
+        set("hazards", MLNShapeCollectionFeature(shapes: l.map { h in
+            let f = MLNPointFeature()
+            f.coordinate = h.coord.cl
+            f.attributes = ["k": h.kind.rawValue, "id": h.key]
+            return f
+        }))
+    }
+
+    func showLimits(_ on: Bool) {
+        limitsVisible = on
+        if ready { view.style?.layer(withIdentifier: "limits")?.isVisible = on }
     }
 
     func setSaved(_ items: [SavedItem], marks: [Mark], hidden: Set<String>, home: Place?, work: Place?, car: ParkedCar?) {
@@ -222,6 +235,7 @@ final class MapController: NSObject {
         let p = g.location(in: view), r = CGRect(x: p.x - 16, y: p.y - 16, width: 32, height: 32)
         let mine = view.visibleFeatures(in: r, styleLayerIdentifiers: ["saved"]).compactMap { ($0.attribute(forKey: "id") as? String).flatMap(UUID.init) }
         if let id = mine.first { onTapSaved?(id); return }
+        if let h = view.visibleFeatures(in: r, styleLayerIdentifiers: ["cameras", "bumps"]).first?.attribute(forKey: "id") as? String { onTapHazard?(h); return }
         let hit = view.visibleFeatures(in: r, styleLayerIdentifiers: ["poi-a", "poi-b"]).min {
             let a = view.convert($0.coordinate, toPointTo: view), b = view.convert($1.coordinate, toPointTo: view)
             return hypot(a.x - p.x, a.y - p.y) < hypot(b.x - p.x, b.y - p.y)
@@ -244,13 +258,31 @@ final class MapController: NSObject {
         }
     }
 
-    private func cameraImage() -> UIImage {
-        UIGraphicsImageRenderer(size: CGSize(width: 28, height: 28)).image { _ in
-            let r = UIBezierPath(roundedRect: CGRect(x: 1.5, y: 1.5, width: 25, height: 25), cornerRadius: 7)
-            UIColor(red: 0.75, green: 0.18, blue: 0.2, alpha: 1).setFill(); r.fill()
-            UIColor.white.setStroke(); r.lineWidth = 1.5; r.stroke()
-            let s = UIImage(systemName: "camera.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold))!.withTintColor(.white, renderingMode: .alwaysOriginal)
-            s.draw(at: CGPoint(x: 14 - s.size.width / 2, y: 14 - s.size.height / 2))
+    private func hazardImage(_ k: Hazard.Kind) -> UIImage {
+        let cam = k == .camera || k == .redlight, w: CGFloat = cam ? 28 : 24
+        return UIGraphicsImageRenderer(size: CGSize(width: w, height: w)).image { _ in
+            let box = CGRect(x: 1.5, y: 1.5, width: w - 3, height: w - 3)
+            let p: UIBezierPath, color: UIColor, ink: UIColor
+            if cam { p = UIBezierPath(roundedRect: box, cornerRadius: 7); color = UIColor(red: 0.75, green: 0.18, blue: 0.2, alpha: 1); ink = .white }
+            else {
+                p = UIBezierPath()
+                p.move(to: CGPoint(x: w / 2, y: 1)); p.addLine(to: CGPoint(x: w - 1, y: w / 2)); p.addLine(to: CGPoint(x: w / 2, y: w - 1)); p.addLine(to: CGPoint(x: 1, y: w / 2)); p.close()
+                color = UIColor(red: 0.98, green: 0.78, blue: 0.18, alpha: 1); ink = .black
+            }
+            color.setFill(); p.fill()
+            UIColor.white.setStroke(); p.lineWidth = 1.5; p.stroke()
+            let s = UIImage(systemName: k.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: cam ? 12 : 9, weight: .bold))!.withTintColor(ink, renderingMode: .alwaysOriginal)
+            s.draw(at: CGPoint(x: w / 2 - s.size.width / 2, y: w / 2 - s.size.height / 2))
+        }
+    }
+
+    private func limitImage(_ v: Int) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 26, height: 26)).image { _ in
+            let o = UIBezierPath(ovalIn: CGRect(x: 2, y: 2, width: 22, height: 22))
+            UIColor.white.setFill(); o.fill()
+            UIColor(red: 0.82, green: 0.12, blue: 0.15, alpha: 1).setStroke(); o.lineWidth = 3; o.stroke()
+            let t = NSAttributedString(string: "\(v)", attributes: [.font: UIFont.systemFont(ofSize: v > 99 ? 8.5 : 10.5, weight: .heavy), .foregroundColor: UIColor.black])
+            t.draw(at: CGPoint(x: 13 - t.size().width / 2, y: 13 - t.size().height / 2))
         }
     }
 
@@ -313,7 +345,10 @@ extension MapController: MLNMapViewDelegate {
         style.setImage(pinImage(), forName: "pin")
         for k in PlaceIndex.kindNames.keys { style.setImage(poiImage(k), forName: "poi-" + k) }
         if let u = Bundle.main.url(forResource: "poi", withExtension: "geojson") { (style.source(withIdentifier: "places") as? MLNShapeSource)?.url = u }
-        style.setImage(cameraImage(), forName: "camera")
+        for k in Hazard.Kind.allCases { style.setImage(hazardImage(k), forName: "hz-" + k.rawValue) }
+        for v in stride(from: 20, through: 140, by: 5) { style.setImage(limitImage(v), forName: "lim-\(v)") }
+        if let u = Bundle.main.url(forResource: "limits", withExtension: "geojson") { (style.source(withIdentifier: "limits") as? MLNShapeSource)?.url = u }
+        style.layer(withIdentifier: "limits")?.isVisible = limitsVisible
         ready = true
         registerMarks()
         original = nil
@@ -330,6 +365,22 @@ extension MapController: MLNMapViewDelegate {
     func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
         let user: MLNCameraChangeReason = [.gesturePan, .gesturePinch, .gestureRotate, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom, .gestureTilt]
         if !reason.isDisjoint(with: user) { onUserMoved?() }
+    }
+}
+
+extension Hazard {
+    var key: String { String(format: "%.5f,%.5f", coord.lat, coord.lon) }
+}
+
+extension Hazard.Kind {
+    var symbol: String {
+        switch self {
+        case .camera: return "camera.fill"
+        case .redlight: return "light.beacon.max.fill"
+        case .bump: return "water.waves"
+        case .hole: return "circle.dashed"
+        case .danger: return "exclamationmark"
+        }
     }
 }
 

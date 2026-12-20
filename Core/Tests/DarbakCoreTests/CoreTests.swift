@@ -111,12 +111,32 @@ final class MiniTests: XCTestCase {
         XCTAssertNil(OpeningHours("by appointment"))
     }
 
-    func testCameraWarning() throws {
+    func testHazardWarnings() throws {
         let r = try router.route(from: start, to: ahead, heading: 0)
-        let nav = Navigator(route: r, cameras: [SpeedCamera(coord: Coord(29.325, 47.95008), limit: 100), SpeedCamera(coord: Coord(29.325, 47.96), limit: 80)])
+        let h = [Hazard(coord: Coord(29.325, 47.95008), kind: .camera, limit: 100), Hazard(coord: Coord(29.325, 47.96), kind: .camera, limit: 80),
+                 Hazard(coord: Coord(29.305, 47.95), kind: .bump), Hazard(coord: Coord(29.3053, 47.95), kind: .bump),
+                 Hazard(coord: Coord(29.315, 47.95), kind: .hole, heading: 180), Hazard(coord: Coord(29.317, 47.95), kind: .hole, heading: 5)]
+        let nav = Navigator(route: r, hazards: h, graph: router.graph)
         var said: [String] = []
-        for d in stride(from: 0.0, to: r.distance, by: 20) { if let s = nav.advance(to: d, speed: 20).say, s.contains("كاميرا") { said.append(s) } }
-        XCTAssertEqual(said, ["انتبه، كاميرا سرعة قدامك، الحد 100"])
+        for d in stride(from: 0.0, to: r.distance, by: 20) { if let s = nav.advance(to: d, speed: 30).say { said.append(s) } }
+        XCTAssertEqual(said.filter { $0.contains("رادار") }, ["رادار سرعة بعد 500 متر، الحد 100، خفف سرعتك"])
+        XCTAssertEqual(said.filter { $0.contains("مطب") }, ["مطبات قدامك"])
+        XCTAssertEqual(said.filter { $0.contains("حفرة") }, ["حفرة قدامك، انتبه"])
+    }
+
+    func testFreeDrive() throws {
+        let h = [Hazard(coord: Coord(29.325, 47.95008), kind: .camera, limit: 60)]
+        let f = FreeDriver(router: router, hazards: h, averageRoads: ["طريق الملك فهد"])
+        var said: [String] = [], last: NavSnapshot?
+        for i in 0..<125 {
+            let s = f.update(Coord(29.301 + Double(i) * 20 / Geo.mPerDeg, 47.95002), speed: 20, heading: 1, accuracy: 6)
+            if let t = s?.say { said.append(t) }
+            last = s ?? last
+        }
+        XCTAssertEqual(said.filter { $0.contains("متوسط") }.count, 1)
+        XCTAssertEqual(said.filter { $0.contains("رادار") }, ["رادار سرعة بعد 300 متر، الحد 60، خفف سرعتك"])
+        XCTAssertEqual(last?.road, "طريق الملك فهد")
+        XCTAssertFalse(said.contains { $0.contains("وصلت") || $0.contains("خذ") })
     }
 
     func testAlongRoute() throws {

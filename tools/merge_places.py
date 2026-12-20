@@ -215,6 +215,26 @@ def merge(osm_rows, extra, stats):
 
     for r in osm_rows:
         add(r, False)
+
+    # معلم معروف (مجمع، مستشفى، سوق) ومكانه بالخريطة غير: النسخة البعيدة غلط
+    def words(*s):
+        return {"مجمع" if w in ("mall", "مول", "complex", "مجمّع") else "مستشفي" if w == "hospital" else "سوق" if w in ("souq", "souk", "market") else w
+                for x in s for w in re.findall(r"\d+|[^\W\d]+", norm(x))} - {""}
+
+    marks = [(words(r[0], r[1]), r) for r in osm_rows if r[2] in ("mall", "hospital", "airport") or r[0].startswith("سوق")]
+
+    def misplaced(r):
+        if r[2] not in ("mall", "hospital", "shop", "place", "fun") or r[5] >= 8:
+            return False
+        w = words(r[0])
+        if len(w) < 2 or not w & {"مجمع", "مستشفي", "سوق"}:
+            return False
+        same = [o for k, o in marks if w <= k]
+        return bool(same) and all(meters((r[3], r[4]), (o[3], o[4])) > 700 for o in same)
+
+    before = len(extra)
+    extra = [r for r in extra if not misplaced(r)]
+    stats["drop_misplaced"] = before - len(extra)
     for r in sorted(extra, key=lambda x: (-x[5], not x[6][2])):
         add(r, True)
     return out

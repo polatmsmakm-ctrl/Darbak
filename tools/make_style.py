@@ -120,7 +120,11 @@ def style(p):
     text("label-suburb", "place", ["interpolate", ["linear"], ["zoom"], 10, 11, 14, 15], ["in", ["get", "class"], ["literal", ["suburb", "village"]]], "text", "Noto Sans Bold", 10.5)
     text("label-town", "place", ["interpolate", ["linear"], ["zoom"], 7, 12, 13, 18], ["in", ["get", "class"], ["literal", ["town", "city"]]], "text", "Noto Sans Bold", 6, 14.5)
 
-    L.append(dict(id="cameras", type="symbol", source="cameras", minzoom=12, layout={"icon-image": "camera", "icon-allow-overlap": True, "icon-ignore-placement": True}))
+    L.append(dict(id="limits", type="symbol", source="limits", minzoom=12.5, layout={"icon-image": ["concat", "lim-", ["to-string", ["get", "v"]]], "icon-padding": 14}))
+    L.append(dict(id="bumps", type="symbol", source="hazards", minzoom=14.5, filter=["in", ["get", "k"], ["literal", ["bump", "hole", "danger"]]],
+                  layout={"icon-image": ["concat", "hz-", ["get", "k"]], "icon-allow-overlap": True, "icon-ignore-placement": True}))
+    L.append(dict(id="cameras", type="symbol", source="hazards", minzoom=10.5, filter=["in", ["get", "k"], ["literal", ["camera", "redlight"]]],
+                  layout={"icon-image": ["concat", "hz-", ["get", "k"]], "icon-allow-overlap": True, "icon-ignore-placement": True}))
     L.append(dict(id="saved", type="symbol", source="saved", layout={"icon-image": ["get", "icon"], "icon-allow-overlap": True, "icon-ignore-placement": True, "icon-anchor": "bottom",
                   "text-field": ["step", ["zoom"], "", 13, ["get", "n"]], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-anchor": "top", "text-offset": [0, .25], "text-optional": True},
                   paint={"text-color": p["text"], **halo}))
@@ -133,7 +137,7 @@ def style(p):
             "glyphs": "__BUNDLE__/fonts/{fontstack}/{range}.pbf",
             "sources": {"osm": {"type": "vector", "url": "pmtiles://__BUNDLE__/kuwait.pmtiles",
                                     "attribution": '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> <a href="https://openmaptiles.org">© OpenMapTiles</a> <a href="https://overturemaps.org">Overture Maps</a>'},
-                        **{k: {"type": "geojson", "data": empty} for k in ("places", "alternates", "saved", "cameras", "traveled", "branches", "route", "forks", "pin", "puck")}},
+                        **{k: {"type": "geojson", "data": empty} for k in ("places", "alternates", "saved", "hazards", "limits", "traveled", "branches", "route", "forks", "pin", "puck")}},
             "layers": L}
 
 

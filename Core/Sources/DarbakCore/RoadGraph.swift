@@ -20,6 +20,7 @@ public final class RoadGraph: @unchecked Sendable {
     let strings: [String]
 
     let outStart: [Int32], outEdges: [UInt32]
+    private var usual: [UInt64: Int] = [:]
     private(set) var banned: Set<UInt64> = []
     private(set) var onlyTo: [UInt32: [UInt32]] = [:]
 
@@ -86,6 +87,15 @@ public final class RoadGraph: @unchecked Sendable {
             }
         }
         buildGrid()
+        var tally: [UInt64: [Int: Float]] = [:]
+        for i in 0..<e where limits[i] > 0 && nameIx[i] != 0 && flags[i] & Flags.link == 0 {
+            tally[UInt64(nameIx[i]) << 8 | UInt64(cls[i]), default: [:]][Int(limits[i]), default: 0] += length[i]
+        }
+        // أسماء مثل "شارع 10" تتكرر بكل منطقة، فما نعتمد إلا الغالب بوضوح وعلى الشوارع الكبيرة
+        for (k, t) in tally where k & 0xFF <= 3 {
+            let all = t.values.reduce(0, +), top = t.max { $0.value < $1.value }!
+            if top.value / all > 0.7 { usual[k] = top.key }
+        }
     }
 
     // MARK: خصائص الحافة الموجّهة
@@ -101,8 +111,18 @@ public final class RoadGraph: @unchecked Sendable {
     public func name(_ d: UInt32) -> String { strings[Int(nameIx[edge(d)])] }
     public func ref(_ d: UInt32) -> String { strings[Int(refIx[edge(d)])] }
     public func destination(_ d: UInt32) -> String { strings[Int(destIx[edge(d)])] }
-    /// حد السرعة المسجل، 0 = غير معروف
-    public func speedLimit(_ d: UInt32) -> Int { Int(limits[edge(d)]) }
+    /// حد السرعة: المسجل للشارع، أو الغالب على نفس الشارع، أو حد القانون لنوعه (الأخيرين تقديري)
+    public func limit(_ d: UInt32) -> (value: Int, exact: Bool) {
+        let e = edge(d)
+        if limits[e] > 0 { return (Int(limits[e]), true) }
+        guard flags[e] & (Flags.link | Flags.round) == 0 else { return (0, false) }
+        if nameIx[e] != 0, let v = usual[UInt64(nameIx[e]) << 8 | UInt64(cls[e])] { return (v, false) }
+        switch cls[e] {
+        case 2, 3: return (60, false)      // طرق رئيسية مجمّعة داخل المناطق
+        case 4, 6, 7: return (45, false)   // داخل المناطق السكنية
+        default: return (0, false)
+        }
+    }
     func turnLanes(_ d: UInt32) -> String { strings[Int(reversed(d) ? lanesBwdIx[edge(d)] : lanesFwdIx[edge(d)])] }
 
     func nodeCoord(_ n: UInt32) -> Coord { Coord(Double(nodeLat[Int(n)]) / 1e6, Double(nodeLon[Int(n)]) / 1e6) }
