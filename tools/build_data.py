@@ -13,6 +13,7 @@ from array import array
 
 import numpy as np
 import osmium
+import merge_places as mp
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
@@ -202,7 +203,7 @@ def poi_kind(t):
     return None
 
 
-def main(src, out, clip=True):
+def main(src, out, clip=True, overture=None):
     stats = collections.Counter()
     roads, usage, coords = [], collections.Counter(), {}
     blocked, places, areas, restr, rings = set(), [], [], [], []
@@ -433,8 +434,13 @@ def main(src, out, clip=True):
         (la, lo), en = v[len(v) // 2]
         places.append((nm, en, "street", la, lo, ""))
 
-    seen, rows = set(), []
-    for nm, en, kd, la, lo, _ in places:
+    base = [(p[0], p[1], p[2], p[3], p[4], 6) for p in places]
+    if overture:
+        extra = [r for r in mp.load(overture, stats) if border.contains(r[3], r[4])]
+        stats["overture_kept"] = len(extra)
+        base = mp.merge(base, extra, stats)
+    seen, rows, feats = set(), [], []
+    for nm, en, kd, la, lo, weight in base:
         nm = re.sub(r"\s+", " ", nm).strip()
         en = re.sub(r"\s+", " ", en).strip()
         ar = "" if kd in ("area", "block") else area_of(la, lo)
@@ -449,11 +455,20 @@ def main(src, out, clip=True):
         if not nm or key in seen:
             continue
         seen.add(key)
-        rows.append((nm, en if en != nm else "", kd, ar, f"{la:.6f}", f"{lo:.6f}"))
+        both = f"{nm} {en}"
+        if (mp.COOP.search(both) or "جمعية" in nm) and (kd in ("market", "shop", "place", "mall") and not re.search("خير|نفع|هلال|مهندس|محام|معلم|صحف|إصلاح|صيدل|pharm", both, re.I)):
+            kd = "coop"
+        extra_names = mp.alias(both) + (" جمعية تعاونية" if kd == "coop" and "جمعية" not in nm else "")
+        en_out = " ".join(x for x in ((en if en != nm else ""), extra_names.strip()) if x)
+        if kd not in ("street", "area", "block"):
+            feats.append('{"type":"Feature","properties":{"i":%d,"n":%s,"k":"%s","w":%d},"geometry":{"type":"Point","coordinates":[%.6f,%.6f]}}' % (len(rows), json.dumps(nm, ensure_ascii=False), kd, weight, lo, la))
+        rows.append((nm, en_out, kd, ar, f"{la:.6f}", f"{lo:.6f}", str(weight)))
         stats["place_" + kd] += 1
     with open(f"{out}/places.tsv", "w", encoding="utf-8") as f:
         for r in rows:
             f.write("\t".join(r) + "\n")
+    with open(f"{out}/poi.geojson", "w", encoding="utf-8") as f:
+        f.write('{"type":"FeatureCollection","features":[' + ",\n".join(feats) + "]}")
     stats["places"] = len(rows)
     stats["places_with_area"] = sum(bool(r[3]) for r in rows)
     for k, v in addr.most_common(8):
@@ -464,4 +479,4 @@ def main(src, out, clip=True):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2], "--no-clip" not in sys.argv)
+    main(sys.argv[1], sys.argv[2], "--no-clip" not in sys.argv, next((a for a in sys.argv[3:] if not a.startswith("--")), None))

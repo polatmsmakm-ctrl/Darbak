@@ -5,3 +5,4 @@ App/Resources/kuwait.graph
 App/Resources/places.tsv
 .DS_Store
 __pycache__/
+App/Resources/poi.geojson

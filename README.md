@@ -4,4 +4,7 @@
 - **تنزيل IPA:** [فرع ipa-build](../../tree/ipa-build) أو Actions ← آخر Build IPA ← Darbak-ipa، ثم ركّبه بـ Sideloadly.
 - **تحديث الشوارع:** Actions ← Map data ← Run workflow، وبعدها Actions ← Build IPA ← Run workflow.
 
-البيانات © مساهمو OpenStreetMap (ODbL). الخريطة: OpenFreeMap وOpenMapTiles.
+## مصادر البيانات
+- الشوارع والأماكن: © مساهمو OpenStreetMap، رخصة ODbL 1.0.
+- محلات إضافية: Overture Maps Foundation، ومنها بيانات ميتا ومايكروسوفت وغيرهم (CDLA-Permissive-2.0) وFoursquare ([Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0)). عدّلناها: حذفنا الضعيف والمكرر، وترجمنا أسماء، ودمجناها مع OpenStreetMap.
+- رسم الخريطة: OpenFreeMap وOpenMapTiles.

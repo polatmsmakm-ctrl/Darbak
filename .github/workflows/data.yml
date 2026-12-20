@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["tools/build_data.py", ".github/workflows/data.yml"]
+    paths: ["tools/build_data.py", "tools/merge_places.py", "tools/common_names.json", ".github/workflows/data.yml"]
 permissions:
   contents: write
 jobs:
@@ -15,7 +15,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
-          pip install --quiet osmium numpy scipy
+          pip install --quiet osmium numpy scipy overturemaps
       - name: Month key
         id: m
         run: echo "m=$(date +%Y-%m)" >> $GITHUB_OUTPUT
@@ -33,10 +33,18 @@ jobs:
             curl -fsSL --connect-timeout 20 --retry 3 --retry-all-errors -o box.osm.pbf https://download.openstreetmap.fr/extracts/asia/kuwait-latest.osm.pbf
           fi
           ls -l *.pbf
+      - uses: actions/cache@v4
+        id: ov
+        with:
+          path: overture.geojsonl
+          key: kuwait-overture-${{ steps.m.outputs.m }}
+      - name: Download Overture places
+        if: steps.ov.outputs.cache-hit != 'true'
+        run: overturemaps download --bbox=46.5,28.5,48.7,30.15 -f geojsonseq --type=place -o overture.geojsonl
       - name: Build
         run: |
           mkdir -p out
-          python3 tools/build_data.py box.osm.pbf out | tee out/stats.json
+          python3 tools/build_data.py box.osm.pbf out overture.geojsonl | tee out/stats.json
           date -u +%F > out/date.txt
           ls -l out
       - name: Publish to ci-data branch

@@ -16,6 +16,7 @@ jobs:
           git fetch --depth 1 origin ci-data
           git show FETCH_HEAD:kuwait.graph > App/Resources/kuwait.graph
           git show FETCH_HEAD:places.tsv > App/Resources/places.tsv
+          git show FETCH_HEAD:poi.geojson > App/Resources/poi.geojson
           ls -l App/Resources
       - run: brew install xcodegen
       - run: xcodegen generate
@@ -51,6 +52,7 @@ jobs:
           git fetch --depth 1 origin ci-data
           git show FETCH_HEAD:kuwait.graph > App/Resources/kuwait.graph
           git show FETCH_HEAD:places.tsv > App/Resources/places.tsv
+          git show FETCH_HEAD:poi.geojson > App/Resources/poi.geojson
       - run: brew install xcodegen
       - run: xcodegen generate
       - name: Simulator build and screenshots
