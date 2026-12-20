@@ -267,9 +267,10 @@ final class AppModel: NSObject, ObservableObject {
         guard !rerouting, Date().timeIntervalSince(lastReroute) > 4, let router, let dest = selected else { return }
         rerouting = true
         lastReroute = Date()
+        let leaving = navigator?.abandoned ?? []
         Task {
             let r = await Task.detached(priority: .userInitiated) {
-                try? router.route(from: c, to: dest.coord, heading: heading >= 0 ? heading : nil)
+                try? router.route(from: c, to: dest.coord, heading: heading >= 0 ? heading : nil, leaving: leaving)
             }.value
             rerouting = false
             guard phase == .navigating, let r else { return }

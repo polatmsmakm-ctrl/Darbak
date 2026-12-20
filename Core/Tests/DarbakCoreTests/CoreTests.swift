@@ -55,6 +55,21 @@ final class MiniTests: XCTestCase {
         XCTAssertLessThan(off, 160)
     }
 
+    /// فوّت المخرج: المسار الجديد يبدأ من الطريق السريع، مو من المخرج الملاصق
+    func testMissedExitRestartsOnHighway() throws {
+        let r = try router.route(from: start, to: salmiya, heading: 0)
+        let nav = Navigator(route: r), exit = r.maneuvers[0]
+        _ = nav.advance(to: exit.at - 20, speed: 24)
+        for s in stride(from: 5.0, through: 280, by: 24) {
+            let p = Coord(29.310 + s / Geo.mPerDeg, 47.95001)
+            guard nav.update(p, speed: 24, heading: 0, accuracy: 6).offRoute else { continue }
+            let n = try router.route(from: p, to: salmiya, heading: 0, leaving: nav.abandoned)
+            XCTAssertEqual(router.graph.name(n.legs[0]), "طريق الملك فهد")
+            return
+        }
+        XCTFail("ما اكتشف الغلط")
+    }
+
     func testSpeechOrder() throws {
         let r = try router.route(from: start, to: salmiya, heading: 0)
         let nav = Navigator(route: r)

@@ -112,16 +112,23 @@ public final class Router: @unchecked Sendable {
 
     private func penalty(_ d: UInt32) -> Double { graph.has(d, RoadGraph.Flags.isPrivate) ? 6 : 1 }
 
-    /// heading: اتجاه السيارة إذا كانت تمشي، عشان ما يبدأ المسار عكس السير
-    public func route(from a: Coord, to b: Coord, heading: Double? = nil) throws -> Route {
+    /// heading: اتجاه السيارة إذا كانت تمشي، عشان ما يبدأ المسار عكس السير.
+    /// leaving: حواف المسار القديم اللي تأكدنا إن السيارة مو عليها (فوّت المخرج مثلاً)
+    public func route(from a: Coord, to b: Coord, heading: Double? = nil, leaving: Set<UInt32> = []) throws -> Route {
         guard let goal = graph.snap(b, avoidHighways: true) else { throw RouteError.noRoadNearby }
         var starts: [(snap: RoadGraph.Snap, d: UInt32, extra: Double)] = []
         let near = graph.nearby(a, radius: 45, limit: heading == nil ? 1 : 10)
         let base = near.isEmpty ? [graph.snap(a, avoidHighways: false)].compactMap { $0 } : near
-        guard let d0 = base.first?.distance else { throw RouteError.noRoadNearby }
+        guard !base.isEmpty else { throw RouteError.noRoadNearby }
+        // أقرب شارع بنفس اتجاه السيارة هو المرجع؛ الشارع الملاصق مو بديل مجاني
+        let d0 = base.first { s in
+            guard let h = heading else { return true }
+            return [UInt32(s.edge * 2), UInt32(s.edge * 2 + 1)].contains { graph.allowed($0) && !leaving.contains($0) && abs(Geo.turn(from: h, to: bearing($0, at: s.along))) < 50 }
+        }?.distance ?? base[0].distance
         for s in base {
             for d in [UInt32(s.edge * 2), UInt32(s.edge * 2 + 1)] where graph.allowed(d) {
-                var extra = (s.distance - d0) * 2
+                var extra = max(0, s.distance - d0 - 1.5) * (heading == nil ? 2 : 100)
+                if leaving.contains(d) { extra += 5000 }
                 if let h = heading {
                     let off = abs(Geo.turn(from: h, to: bearing(d, at: s.along)))
                     extra += off > 60 ? 90 + off : off / 3
@@ -129,7 +136,7 @@ public final class Router: @unchecked Sendable {
                 starts.append((s, d, extra))
             }
         }
-        return try search(starts, goal)
+        return try search(starts, goal, moving: heading != nil)
     }
 
     /// اتجاه الحافة عند مسافة (المسافة محسوبة من بداية الرسم الأصلي)
@@ -140,7 +147,7 @@ public final class Router: @unchecked Sendable {
         return graph.reversed(d) ? (h + 180).truncatingRemainder(dividingBy: 360) : h
     }
 
-    private func search(_ starts: [(snap: RoadGraph.Snap, d: UInt32, extra: Double)], _ goal: RoadGraph.Snap) throws -> Route {
+    private func search(_ starts: [(snap: RoadGraph.Snap, d: UInt32, extra: Double)], _ goal: RoadGraph.Snap, moving: Bool) throws -> Route {
         let g = graph, states = g.edgeCount * 2
         var cost = [Float](repeating: .infinity, count: states)
         var prev = [UInt32](repeating: .max, count: states)
@@ -178,6 +185,12 @@ public final class Router: @unchecked Sendable {
             var options = 0
             for d in out where d != u ^ 1 && g.canTurn(u, d) { options += 1; _ = d }
             let inB = out.count > 1 ? g.endBearing(u) : 0
+            // السيارة ماشية: لا نطلب منها لفة خلال ثانيتين
+            var rushed = false
+            if moving, let i = startOf[u] {
+                let s = starts[i].snap
+                rushed = (g.reversed(u) ? s.along : Double(g.length[s.edge]) - s.along) < 60
+            }
             for d in out {
                 if d == u ^ 1 {
                     if options > 0 { continue }
@@ -188,6 +201,7 @@ public final class Router: @unchecked Sendable {
                     if abs(a) > 150 { t = 18 }
                     else if a < -50 { t = 8 }
                     else if a > 50 { t = 4 }
+                    if rushed, abs(a) > 30 { t += 120 }
                     if g.cls[g.edge(u)] > 1 && g.flags[g.edge(u)] & RoadGraph.Flags.link == 0 { t += 1 }
                 } else if d == u ^ 1 { t = 25 }
                 let e = g.edge(d)

@@ -33,5 +33,5 @@ shot 12-drive 14 DARBAK_DEMO=drive "DARBAK_TO=$B"
 xcrun simctl location $ID start --speed=24 --interval=1 - < tools/missed_exit.txt
 sleep 34; xcrun simctl io $ID screenshot --type=jpeg "$OUT/13-before-exit.jpg" > /dev/null 2>&1
 sleep 22; xcrun simctl io $ID screenshot --type=jpeg "$OUT/14-after-missed.jpg" > /dev/null 2>&1
-sleep 25
+sleep 40; xcrun simctl io $ID screenshot --type=jpeg "$OUT/15-later.jpg" > /dev/null 2>&1
 cp "$(xcrun simctl get_app_container $ID $APP data)/Documents/nav.log" "$OUT/nav.log"; cat "$OUT/nav.log"

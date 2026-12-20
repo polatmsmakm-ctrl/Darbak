@@ -45,6 +45,15 @@ public final class Navigator {
         return snapshot(speed: speed, off: offCount >= 4)
     }
 
+    /// حواف المسار بعد آخر مفرق: السيارة طلعت منها، فلا نرجعها عليها بالغلط
+    public var abandoned: Set<UInt32> {
+        guard let f = route.maneuvers.last(where: { $0.at <= progress + 5 && $0.isFork }), progress - f.at < 300 else { return [] }
+        let a = route.leg(at: f.at + 1)
+        var out: Set<UInt32> = [], i = a
+        while i < route.legs.count, route.legStart[i] < f.at + 700 { out.insert(route.legs[i]); i += 1 }
+        return out
+    }
+
     private func match(_ p: Coord, speed: Double, heading: Double) -> (at: Double, dist: Double) {
         let lo = started ? progress - 30 : 0, hi = started ? progress + max(120, speed * 8) : route.distance
         started = true

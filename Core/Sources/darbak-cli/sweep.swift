@@ -47,3 +47,40 @@ func find(_ index: PlaceIndex, _ queries: [String]) {
         print("\(q) (\(Int(Date().timeIntervalSince(t) * 1000)) ms): " + r.map { "\($0.name)<\($0.kind)|\($0.area)>" }.joined(separator: "  "))
     }
 }
+
+/// السايق يغلط عند مفرق ويدخل الفرع الثاني: متى نكتشف؟ وهل المسار الجديد يبدأ من مكانه الصحيح؟
+func wrongTurns(_ router: Router, _ index: PlaceIndex, count: Int) {
+    let pool = index.places.filter { ["mosque", "mall", "restaurant", "area", "fuel"].contains($0.kind) }
+    var total = 0, good = 0, missed = 0, dist: [Double] = [], shown = 0
+    while total < count {
+        let a = pool.randomElement()!, b = pool.randomElement()!
+        guard let r = try? router.route(from: a.coord, to: b.coord),
+              let f = r.maneuvers.filter({ $0.isFork && !$0.silent && $0.at > 300 && $0.at < r.distance - 900 }).randomElement(),
+              let alt = f.branches.filter({ !$0.isOurs }).min(by: { abs($0.angle) < abs($1.angle) }), Geo.length(alt.points) > 310 else { continue }
+        let ours = f.branches.first(where: \.isOurs)!
+        // فروع تتباعد فعلاً
+        guard Geo.distance(from: Geo.point(on: alt.points, at: 300), to: ours.points) > 20 else { continue }
+        total += 1
+        let nav = Navigator(route: r)
+        _ = nav.advance(to: f.at - 40, speed: 20)
+        let path = r.slice(f.at - 40, f.at) + alt.points.dropFirst()
+        let bias = (Double.random(in: -0.00003...0.00003), Double.random(in: -0.00003...0.00003))
+        var found = false
+        for d in stride(from: 10.0, to: Geo.length(path) - 12, by: 20) {
+            let p = Geo.point(on: path, at: d), q = Geo.point(on: path, at: d + 8)
+            let g = Coord(p.lat + bias.0 + .random(in: -0.00001...0.00001), p.lon + bias.1 + .random(in: -0.00001...0.00001))
+            let h = Geo.bearing(p, q)
+            guard nav.update(g, speed: 20, heading: h, accuracy: 8).offRoute else { continue }
+            found = true
+            dist.append(d - 40)
+            let n = try? router.route(from: g, to: b.coord, heading: h, leaving: nav.abandoned)
+            let t = n.map { $0.coord(at: 25) }
+            if let t, Geo.distance(from: t, to: path) < 6 { good += 1 }
+            else if shown < 25 { shown += 1; print(String(format: "bad %.5f,%.5f after %.0fm start->car %.0f start->path %.1f @25->path %.1f @25->old %.1f bearing diff %.0f", g.lat, g.lon, d - 40, n.map { Geo.distance($0.points[0], g) } ?? -1, n.map { Geo.distance(from: $0.points[0], to: path) } ?? -1, t.map { Geo.distance(from: $0, to: path) } ?? -1, t.map { Geo.distance(from: $0, to: r.points) } ?? -1, n.map { Geo.turn(from: h, to: $0.bearing(at: 0)) } ?? -1)) }
+            break
+        }
+        if !found { missed += 1 }
+    }
+    dist.sort()
+    print("wrong turns \(total): restart ok \(good), not detected in 300 m: \(missed), detected after median \(Int(dist[dist.count / 2])) m, p90 \(Int(dist[dist.count * 9 / 10])) m")
+}
