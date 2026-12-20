@@ -60,7 +60,7 @@ struct NavOverlay: View {
                         }
                         .accessibilityLabel("شارك الرحلة")
                     }
-                    if prefs.hudButton { RoundButton(icon: "car.windshield.front", label: "عرض على الزجاج") { model.hud = true } }
+                    if prefs.hudButton { RoundButton(icon: "speedometer", label: "عرض على الزجاج") { model.hud = true } }
                     if model.simulating {
                         RoundButton(icon: model.fastSim ? "forward.fill" : "forward", label: "تسريع التجربة", tint: model.fastSim ? .route : .primary) { model.fastSim.toggle() }
                     }

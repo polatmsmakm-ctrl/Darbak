@@ -61,7 +61,7 @@ struct DriveOverlay: View {
                     }
                 }
                 Spacer()
-                if prefs.hudButton { RoundButton(icon: "car.windshield.front", label: "عرض على الزجاج") { model.hud = true } }
+                if prefs.hudButton { RoundButton(icon: "speedometer", label: "عرض على الزجاج") { model.hud = true } }
                 RoundButton(icon: prefs.voice ? "speaker.wave.2.fill" : "speaker.slash.fill", label: prefs.voice ? "كتم الصوت" : "تشغيل الصوت") { prefs.voice.toggle() }
             }
             HStack(spacing: 14) {

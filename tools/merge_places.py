@@ -310,6 +310,31 @@ ARABIC = re.compile(r"[\u0600-\u06ff]")
 _FOREIGN = {}
 
 
+# محل أجنبي مكتوب بالعربي ببداية الاسم: نرجّع اسمه الإنجليزي ونخلي اسم الفرع مثل ما هو
+BRAND = [(re.compile(r"^(?:مطعم |مطاعم |مقهى |كافيه |دجاج )?(?:" + a + r")(?=$|[\s\-|(،!])", re.I), b) for a, b in [
+    ("كنتاكي|كي اف سي", "KFC"), ("ستاربكس(?: كافيه?| كوفي)?", "Starbucks"), ("أ?و?وريدو|اوريدو|أوريدو", "Ooredoo"), ("دان?كن(?: دونا?تس| دونتي)?|دنكن(?: دونا?تس)?", "Dunkin'"),
+    ("كاريبو(?: كوفي| كافيه?)?", "Caribou Coffee"), ("صب ?واي", "Subway"), ("دومينوز(?: بيتزا)?|بيتزا دومينوز", "Domino's Pizza"), ("[إا]يكيا", "IKEA"), ("ماكدونالدز", "McDonald's"),
+    ("كوستا(?: كافيه?| كوفي)", "Costa Coffee"), ("كوستا(?= الا[فڤ]نيوز)", "Costa Coffee"), ("بيتزا هت", "Pizza Hut"), ("هارديز", "Hardee's"), ("سيفورا", "Sephora"), ("بابا جونز", "Papa John's"),
+    ("برجر كن[جق]|برغر كين?غ|برجر كينج", "Burger King"), ("كارفور", "Carrefour"), ("باسكن روبنز", "Baskin Robbins"), ("تيم هورتنز", "Tim Hortons"), ("بوبايز", "Popeyes"), ("تكساس تشيكن", "Texas Chicken"),
+    ("شيك شاك", "Shake Shack"), ("ناندوز", "Nando's"), ("سينابون", "Cinnabon"), ("كريسبي كريم|كرسبي كريم", "Krispy Kreme"), ("ليتل سيزرز?", "Little Caesars"), ("جوني روكي?تس", "Johnny Rockets")]]
+
+
+def bilingual(name):
+    """«Starbucks (ستاربكس)» أو «بيتزا هت | Pizza Hut»: نفس الاسم مرتين، نخلي الإنجليزي."""
+    m = re.match(r"^(.+?)\s*(?:\(([^()]+)\)|\s[|/]\s*(.+))$", name.strip())
+    if not m:
+        return None
+    a, b = m[1].strip(), (m[2] or m[3]).strip()
+    if bool(ARABIC.search(a)) == bool(ARABIC.search(b)):
+        return None
+    ar, en = (a, b) if ARABIC.search(a) else (b, a)
+    x, y = skeleton(ar), skeleton(en)
+    if any(r.match(ar) for r, _ in BRAND) and x[:2] == y[:2]:
+        return en
+    # مو براند أجنبي: يبقى اللي كتبه صاحب المحل أول
+    return a if len(x) >= 2 and (x == y or (len(y) >= 3 and (x.startswith(y) or y.startswith(x)))) else None
+
+
 def original(name, *others):
     """الاسم بلغته الأصلية. يرجع (المعروض، باقي الأسماء للبحث).
     المحل الأجنبي المكتوب بالعربي يرجع إنجليزي، والعربي يبقى عربي، ولا نترجم شي."""
@@ -325,7 +350,15 @@ def original(name, *others):
         _FOREIGN.update({skeleton("كنتاكي"): "KFC", skeleton("صب واي ساندويتش"): "Subway", "btsht": "Pizza Hut"})
     rest = [o for o in others if o and o != name]
     shown = name
-    if ARABIC.search(name) and not re.search(r"[A-Za-z]{3}", name):
+    two = bilingual(name)
+    brand = next(((r.match(name), b) for r, b in BRAND if r.match(name)), None)
+    if two:
+        shown = two
+        rest.insert(0, name)
+    elif brand:
+        shown = (brand[1] + " " + name[brand[0].end():].strip()).strip()
+        rest.insert(0, name)
+    elif ARABIC.search(name) and not re.search(r"[A-Za-z]{3}", name):
         head = re.split(r"\s+-\s+", name)[0]
         k = skeleton(head)
         b = _FOREIGN.get(k) if len(k) >= 4 else None
