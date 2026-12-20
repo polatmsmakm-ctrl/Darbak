@@ -1,0 +1,74 @@
+name: Build IPA
+on:
+  push:
+    branches: [main]
+    paths: ["App/**", "Core/**", "project.yml", ".github/workflows/build.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Map data
+        run: |
+          git fetch --depth 1 origin ci-data
+          git show FETCH_HEAD:kuwait.graph > App/Resources/kuwait.graph
+          git show FETCH_HEAD:places.tsv > App/Resources/places.tsv
+          ls -l App/Resources
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Core tests
+        run: cd Core && swift test 2>&1 | tail -5
+      - name: Build (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project Darbak.xcodeproj -scheme Darbak -configuration Release -sdk iphoneos -derivedDataPath build \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee build.log | grep -E "error:|warning: .*\.swift|BUILD|\*\*" || true
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: Package IPA
+        run: |
+          mkdir Payload && cp -R build/Build/Products/Release-iphoneos/Darbak.app Payload/
+          zip -qry Darbak.ipa Payload && ls -l Darbak.ipa && ls Payload/Darbak.app Payload/Darbak.app/Frameworks
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Darbak-ipa
+          path: Darbak.ipa
+      - name: Publish to ipa-build branch
+        run: |
+          mkdir /tmp/o && cp Darbak.ipa /tmp/o/ && cd /tmp/o
+          git init -q -b ipa-build && git config user.name github-actions && git config user.email actions@github.com
+          git add . && git commit -qm "IPA build ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ipa-build
+  shots:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Map data
+        run: |
+          git fetch --depth 1 origin ci-data
+          git show FETCH_HEAD:kuwait.graph > App/Resources/kuwait.graph
+          git show FETCH_HEAD:places.tsv > App/Resources/places.tsv
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Simulator build and screenshots
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          ID=$(xcrun simctl list devices available | grep -E "iPhone .*Pro Max" | tail -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot $ID && xcrun simctl bootstatus $ID -b > /dev/null
+          xcodebuild -project Darbak.xcodeproj -scheme Darbak -configuration Release -sdk iphonesimulator -destination "id=$ID" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log | grep -E "error:|BUILD" || true
+          grep -q "BUILD SUCCEEDED" build.log
+          xcrun simctl install $ID build/Build/Products/Release-iphonesimulator/Darbak.app
+          xcrun simctl status_bar $ID override --time 9:41
+          mkdir /tmp/s && bash tools/shots.sh $ID /tmp/s
+      - name: Publish screenshots
+        if: always()
+        run: |
+          mkdir -p /tmp/s && cp build.log /tmp/s/ 2>/dev/null; cd /tmp/s && grep -E "error:" build.log | sort -u > errors.txt; rm -f build.log
+          git init -q -b ci-shots && git config user.name github-actions && git config user.email actions@github.com
+          git add . && git commit -qm "Screenshots" --allow-empty
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-shots

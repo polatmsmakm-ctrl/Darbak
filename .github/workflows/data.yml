@@ -27,9 +27,12 @@ jobs:
       - name: Download OpenStreetMap extract
         if: steps.osm.outputs.cache-hit != 'true'
         run: |
-          curl -fsSL --retry 6 --retry-all-errors --retry-delay 20 -o gcc.osm.pbf https://download.geofabrik.de/asia/gcc-states-latest.osm.pbf
-          ls -l gcc.osm.pbf
-          osmium extract -b 46.5,28.5,48.7,30.15 --strategy smart gcc.osm.pbf -o box.osm.pbf
+          if curl -fsSL --connect-timeout 20 --retry 1 -o gcc.osm.pbf https://download.geofabrik.de/asia/gcc-states-latest.osm.pbf; then
+            osmium extract -b 46.5,28.5,48.7,30.15 --strategy smart gcc.osm.pbf -o box.osm.pbf
+          else
+            curl -fsSL --connect-timeout 20 --retry 3 --retry-all-errors -o box.osm.pbf https://download.openstreetmap.fr/extracts/asia/kuwait-latest.osm.pbf
+          fi
+          ls -l *.pbf
       - name: Build
         run: |
           mkdir -p out

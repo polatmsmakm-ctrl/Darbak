@@ -1,0 +1,216 @@
+import DarbakCore
+import MapLibre
+import SwiftUI
+
+extension Coord {
+    var cl: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) }
+}
+
+/// كل التعامل مع الخريطة يمر من هني
+@MainActor
+final class MapController: NSObject {
+    static let kuwait = (minLat: 28.45, maxLat: 30.15, minLon: 46.45, maxLon: 48.85)
+
+    let view: MLNMapView
+    var onLongPress: ((Coord) -> Void)?
+    var onTap: (() -> Void)?
+    var onUserMoved: (() -> Void)?
+    var onHeading: ((Double) -> Void)?
+
+    private var ready = false
+    private var dark = false
+    private var shapes: [String: MLNShape] = [:]
+    private var lineWidth = 5.0
+    private var branchesVisible = true
+
+    override init() {
+        view = MLNMapView(frame: UIScreen.main.bounds, styleURL: Self.url(dark: false))
+        super.init()
+        view.delegate = self
+        view.minimumZoomLevel = 6.5
+        view.maximumZoomLevel = 19
+        view.logoView.isHidden = true
+        view.compassViewPosition = .topLeft
+        view.compassViewMargins = CGPoint(x: 14, y: 76)
+        view.attributionButtonPosition = .bottomLeft
+        view.attributionButton.tintColor = .secondaryLabel
+        view.setCenter(CLLocationCoordinate2D(latitude: 29.335, longitude: 47.99), zoomLevel: 10.2, animated: false)
+        let press = UILongPressGestureRecognizer(target: self, action: #selector(longPress))
+        press.minimumPressDuration = 0.45
+        view.addGestureRecognizer(press)
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+        for g in view.gestureRecognizers ?? [] {
+            if let t = g as? UITapGestureRecognizer, t.numberOfTapsRequired == 2 { tap.require(toFail: t) }
+        }
+        view.addGestureRecognizer(tap)
+    }
+
+    private static func url(dark: Bool) -> URL {
+        Bundle.main.url(forResource: dark ? "style-dark" : "style-light", withExtension: "json")!
+    }
+
+    func setDark(_ on: Bool) {
+        guard on != dark else { return }
+        dark = on
+        ready = false
+        view.styleURL = Self.url(dark: on)
+    }
+
+    func setBottomMargin(_ y: CGFloat) { view.attributionButtonMargins = CGPoint(x: 10, y: y) }
+
+    func showUser(_ on: Bool) {
+        if view.showsUserLocation != on { view.showsUserLocation = on }
+    }
+
+    var center: Coord { Coord(view.centerCoordinate.latitude, view.centerCoordinate.longitude) }
+
+    // MARK: الرسم
+
+    private func set(_ id: String, _ shape: MLNShape) {
+        shapes[id] = shape
+        guard ready, let s = view.style?.source(withIdentifier: id) as? MLNShapeSource else { return }
+        s.shape = shape
+    }
+
+    private func line(_ c: [Coord]) -> MLNPolylineFeature {
+        var p = c.map(\.cl)
+        return MLNPolylineFeature(coordinates: &p, count: UInt(p.count))
+    }
+
+    private var empty: MLNShape { MLNShapeCollectionFeature(shapes: []) }
+
+    func setRoute(_ c: [Coord]) { set("route", c.count > 1 ? line(c) : empty) }
+    func setTraveled(_ c: [Coord]) { set("traveled", c.count > 1 ? line(c) : empty) }
+
+    func setJunctions(_ ms: [Maneuver]) {
+        let b = ms.flatMap { m in m.branches.filter { !$0.isOurs }.map { line(Geo.prefix($0.points, 260)) } }
+        set("branches", MLNShapeCollectionFeature(shapes: b))
+        let dots = ms.filter { !$0.silent && !$0.branches.isEmpty }.map { m -> MLNPointFeature in
+            let f = MLNPointFeature()
+            f.coordinate = m.coord.cl
+            return f
+        }
+        set("forks", MLNShapeCollectionFeature(shapes: dots))
+    }
+
+    func setPin(_ c: Coord?) {
+        guard let c else { set("pin", empty); return }
+        let f = MLNPointFeature()
+        f.coordinate = c.cl
+        set("pin", f)
+    }
+
+    func setPuck(_ c: Coord?, bearing: Double = 0) {
+        guard let c else { set("puck", empty); return }
+        let f = MLNPointFeature()
+        f.coordinate = c.cl
+        f.attributes = ["bearing": bearing]
+        set("puck", f)
+    }
+
+    func clear() {
+        setRoute([]); setTraveled([]); setJunctions([]); setPuck(nil)
+    }
+
+    func apply(lineWidth w: Double, branches: Bool) {
+        lineWidth = w
+        branchesVisible = branches
+        guard ready, let st = view.style else { return }
+        (st.layer(withIdentifier: "route") as? MLNLineStyleLayer)?.lineWidth = NSExpression(forConstantValue: w)
+        (st.layer(withIdentifier: "route-case") as? MLNLineStyleLayer)?.lineWidth = NSExpression(forConstantValue: w + 3)
+        (st.layer(withIdentifier: "traveled") as? MLNLineStyleLayer)?.lineWidth = NSExpression(forConstantValue: max(2, w * 0.7))
+        let b = st.layer(withIdentifier: "branches") as? MLNLineStyleLayer
+        b?.lineWidth = NSExpression(forConstantValue: min(4, max(2, w * 0.55)))
+        b?.isVisible = branches
+    }
+
+    // MARK: الكاميرا
+
+    func fly(to c: Coord, zoom: Double, bottom: CGFloat = 0) {
+        let cam = camera(c, zoom: zoom, pitch: 0, heading: 0)
+        view.setCamera(cam, withDuration: 0.6, animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut),
+                       edgePadding: UIEdgeInsets(top: 0, left: 0, bottom: bottom, right: 0), completionHandler: nil)
+    }
+
+    func fit(_ c: [Coord], top: CGFloat, bottom: CGFloat) {
+        guard !c.isEmpty else { return }
+        view.setCamera(camera(center, zoom: view.zoomLevel, pitch: 0, heading: 0), animated: false)
+        var p = c.map(\.cl)
+        view.setVisibleCoordinates(&p, count: UInt(p.count), edgePadding: UIEdgeInsets(top: top, left: 40, bottom: bottom, right: 40), animated: true)
+    }
+
+    private func camera(_ c: Coord, zoom: Double, pitch: Double, heading: Double) -> MLNMapCamera {
+        let alt = MLNAltitudeForZoomLevel(zoom, CGFloat(pitch), c.lat, view.bounds.size)
+        return MLNMapCamera(lookingAtCenter: c.cl, altitude: alt, pitch: CGFloat(pitch), heading: heading)
+    }
+
+    /// كاميرا الملاحة: السيارة بالثلث الأسفل
+    func follow(_ c: Coord, zoom: Double, pitch: Double, heading: Double, top: CGFloat, bottom: CGFloat) {
+        view.setCamera(camera(c, zoom: zoom, pitch: pitch, heading: heading), withDuration: 0, animationTimingFunction: nil,
+                       edgePadding: UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0), completionHandler: nil)
+    }
+
+    @objc private func longPress(_ g: UILongPressGestureRecognizer) {
+        guard g.state == .began else { return }
+        let c = view.convert(g.location(in: view), toCoordinateFrom: view)
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        onLongPress?(Coord(c.latitude, c.longitude))
+    }
+
+    @objc private func tapped() { onTap?() }
+
+    // MARK: الصور
+
+    private func puckImage() -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 44, height: 44)).image { x in
+            let c = x.cgContext
+            c.setShadow(offset: .zero, blur: 4, color: UIColor.black.withAlphaComponent(0.35).cgColor)
+            let p = UIBezierPath()
+            p.move(to: CGPoint(x: 22, y: 5)); p.addLine(to: CGPoint(x: 36, y: 38)); p.addLine(to: CGPoint(x: 22, y: 30)); p.addLine(to: CGPoint(x: 8, y: 38))
+            p.close()
+            p.lineJoinStyle = .round
+            p.lineWidth = 5
+            UIColor.white.setStroke(); p.stroke()
+            c.setShadow(offset: .zero, blur: 0, color: nil)
+            UIColor(red: 0.05, green: 0.27, blue: 0.6, alpha: 1).setFill(); p.fill()
+        }
+    }
+
+    private func pinImage() -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 36, height: 46)).image { _ in
+            let p = UIBezierPath(arcCenter: CGPoint(x: 18, y: 18), radius: 15, startAngle: .pi * 0.85, endAngle: .pi * 0.15, clockwise: true)
+            p.addQuadCurve(to: CGPoint(x: 18, y: 44), controlPoint: CGPoint(x: 26, y: 34))
+            p.addQuadCurve(to: CGPoint(x: 18 - 15 * cos(.pi * 0.15), y: 18 + 15 * sin(.pi * 0.15)), controlPoint: CGPoint(x: 10, y: 34))
+            p.close()
+            UIColor(red: 0.85, green: 0.2, blue: 0.22, alpha: 1).setFill(); p.fill()
+            UIColor.white.setStroke(); p.lineWidth = 2; p.stroke()
+            UIColor.white.setFill(); UIBezierPath(ovalIn: CGRect(x: 12.5, y: 12.5, width: 11, height: 11)).fill()
+        }
+    }
+}
+
+extension MapController: MLNMapViewDelegate {
+    func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
+        style.setImage(puckImage(), forName: "puck")
+        style.setImage(pinImage(), forName: "pin")
+        ready = true
+        for (k, v) in shapes { (style.source(withIdentifier: k) as? MLNShapeSource)?.shape = v }
+        apply(lineWidth: lineWidth, branches: branchesVisible)
+    }
+
+    func mapView(_ mapView: MLNMapView, shouldChangeFrom oldCamera: MLNMapCamera, to newCamera: MLNMapCamera, reason: MLNCameraChangeReason) -> Bool {
+        let c = newCamera.centerCoordinate, k = Self.kuwait
+        return c.latitude >= k.minLat && c.latitude <= k.maxLat && c.longitude >= k.minLon && c.longitude <= k.maxLon
+    }
+
+    func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
+        let user: MLNCameraChangeReason = [.gesturePan, .gesturePinch, .gestureRotate, .gestureZoomIn, .gestureZoomOut, .gestureOneFingerZoom, .gestureTilt]
+        if !reason.isDisjoint(with: user) { onUserMoved?() }
+    }
+}
+
+struct MapContainer: UIViewRepresentable {
+    let controller: MapController
+    func makeUIView(context: Context) -> MLNMapView { controller.view }
+    func updateUIView(_ v: MLNMapView, context: Context) {}
+}
