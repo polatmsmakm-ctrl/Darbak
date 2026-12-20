@@ -176,6 +176,18 @@ UNNAMED = {("amenity", "fuel"): "محطة بنزين", ("amenity", "atm"): "صر
            ("amenity", "car_wash"): "مغسلة سيارات", ("amenity", "toilets"): "دورات مياه", ("leisure", "park"): "حديقة"}
 
 
+def names(t, fallback, kind):
+    """المناطق بالعربي دايماً. المحلات باسمها الأصلي كما هو مكتوب."""
+    if kind in ("area", "block"):
+        return t.get("name:ar") or t.get("name") or fallback, t.get("name:en") or ""
+    return mp.original(t.get("name") or fallback, t.get("name:ar"), t.get("name:en"), t.get("alt_name"), t.get("brand"), t.get("brand:ar"), t.get("short_name"), t.get("old_name"))
+
+
+# مواقع أعلنتها الإدارة العامة للمرور لكاميرات ذكية ترصد الهاتف والحزام والسرعة (الشارع والمنطقة فقط، فالنقطة تقريبية)
+ANNOUNCED = [("الدائري الخامس", 29.3029, 47.9366), ("الدائري الخامس", 29.3045, 47.9855), ("الدائري الرابع", 29.3230, 48.0050),
+             ("طريق الملك فهد", 29.2990, 48.0230), ("شارع محمد بن القاسم", 29.2990, 47.9330)]
+
+
 def unnamed(t):
     """خدمات مرسومة بالخريطة بدون اسم: نعطيها اسم من نوعها ومشغّلها"""
     if t.get("access") in ("private", "no"):
@@ -259,7 +271,7 @@ def main(src, out, clip=True, overture=None, atp=None):
             if nm or auto:
                 kd = poi_kind(t)
                 if kd:
-                    places.append((t.get("name:ar") or t.get("name") or nm or auto, t.get("name:en") or "", kd, o.location.lat, o.location.lon, t.get("place") or ("auto" if auto else ""), details(t)))
+                    places.append((*names(t, nm or auto, kd), kd, o.location.lat, o.location.lon, t.get("place") or ("auto" if auto else ""), details(t)))
         elif o.is_way():
             info = road_info(t)
             if not info:
@@ -314,7 +326,7 @@ def main(src, out, clip=True, overture=None, atp=None):
                 continue
             kd = poi_kind(t)
             if kd:
-                places.append((t.get("name:ar") or t.get("name") or nm or auto, t.get("name:en") or "", kd, la, lo, "auto" if auto else "", details(t)))
+                places.append((*names(t, nm or auto, kd), kd, la, lo, "auto" if auto else "", details(t)))
 
     border = Poly(rings) if rings else None
     stats["border_rings"] = len(rings)
@@ -475,7 +487,7 @@ def main(src, out, clip=True, overture=None, atp=None):
         (la, lo), en = v[len(v) // 2]
         places.append((nm, en, "street", la, lo, "", ("", "", "")))
 
-    base = [(p[0], p[1], p[2], p[3], p[4], (1 if p[2] != "parking" else 0) if p[5] == "auto" else 6, p[6]) for p in places]
+    base = [(p[0], p[1], p[2], p[3], p[4], (1 if p[2] != "parking" else 0) if p[5] == "auto" else 9 if p[2] in ("mall", "hospital", "airport", "coop") else 6, p[6]) for p in places]
     if overture:
         extra = [r for r in mp.load(overture, stats) if border.contains(r[3], r[4])]
         stats["overture_kept"] = len(extra)
@@ -528,9 +540,15 @@ def main(src, out, clip=True, overture=None, atp=None):
     bumps = [b for b in bumps if not border or border.contains(*b)]
     with open(f"{out}/hazards.tsv", "w") as f:
         for c in uniq:
-            f.write(f"{c[0]:.6f}\t{c[1]:.6f}\tcamera\t{c[2]}\n")
+            f.write(f"{c[0]:.6f}\t{c[1]:.6f}\tcamera\t{c[2]}\t0\n")
+        for road, la, lo in ANNOUNCED:
+            pts = [p for e in edges if e[3]["name"] == road and not e[3]["flags"] & F_LINK for p in e[2]]
+            if pts:
+                p = min(pts, key=lambda p: hav(p, (la, lo)))
+                stats[f"announced {road} {p[0]:.4f},{p[1]:.4f}"] = round(hav(p, (la, lo)))
+                f.write(f"{p[0]:.6f}\t{p[1]:.6f}\tphone\t0\t1\n")
         for b in bumps:
-            f.write(f"{b[0]:.6f}\t{b[1]:.6f}\tbump\t0\n")
+            f.write(f"{b[0]:.6f}\t{b[1]:.6f}\tbump\t0\t0\n")
     stats["cameras"], stats["bumps"] = len(uniq), len(bumps)
     # لوحات السرعة على الخريطة: وحدة كل كيلو ونص تقريباً لكل طريق واتجاه
     put = collections.defaultdict(list)

@@ -17,6 +17,17 @@ ALIASES = [("kfc", "كنتاكي كي اف سي دجاج"), ("pizza hut", "بي�
            ("arabica", "ارابيكا عربيكا"), ("% arabica", "ارابيكا"), ("avenues", "الافنيوز"), ("al kout", "الكوت"), ("marina mall", "مارينا مول"), ("360 mall", "مجمع 360"), ("sephora", "سيفورا"),
            ("boots", "بوتس"), ("ace", "ايس"), ("decathlon", "ديكاتلون"), ("miniso", "مينيسو"), ("max", "ماكس"), ("centrepoint", "سنتربوينت"), ("aramex", "ارامكس"), ("dhl", "دي اتش ال")]
 
+# محلات أجنبية: اسمها الأصلي إنجليزي حتى لو انكتب بالعربي في الخريطة
+FOREIGN = ["Starbucks", "Caribou Coffee", "McDonald's", "KFC", "Burger King", "Hardee's", "Pizza Hut", "Domino's Pizza", "Papa John's", "Little Caesars", "Subway", "Popeyes", "Texas Chicken",
+           "Jollibee", "Shake Shack", "Five Guys", "Chili's", "Applebee's", "TGI Fridays", "P.F. Chang's", "The Cheesecake Factory", "Nando's", "Johnny Rockets", "Texas Roadhouse", "Costa Coffee",
+           "Dunkin'", "Tim Hortons", "Second Cup", "Pret A Manger", "Cinnabon", "Krispy Kreme", "Baskin Robbins", "Haagen-Dazs", "Gloria Jean's", "Carrefour", "LuLu Hypermarket", "Ace Hardware",
+           "IKEA", "H&M", "Zara", "Boots", "Sephora", "Debenhams", "Decathlon", "Centrepoint", "Max", "Splash", "Nike", "Adidas", "Puma", "Skechers", "Miniso", "Toys R Us", "Mothercare", "Next",
+           "Marks & Spencer", "Harvey Nichols", "Bath & Body Works", "Victoria's Secret", "The Body Shop", "Pizza Express", "Wendy's", "Sbarro", "Quiznos", "Arby's", "Dairy Queen", "Wimpy",
+           "Intersport", "Sun & Sand Sports", "Foot Locker", "American Eagle", "Gap", "Mango", "Bershka", "Pull & Bear", "Stradivarius", "Aramex", "FedEx", "DHL", "UPS", "Hilton", "Marriott",
+           "Sheraton", "Radisson", "Holiday Inn", "Crowne Plaza", "Four Seasons", "Millennium", "Ibis", "Movenpick", "Copthorne", "Safir", "Toyota", "Nissan", "Ford", "BMW", "Mercedes-Benz",
+           "Kia", "Hyundai", "Honda", "Lexus", "Chevrolet", "GMC", "Jeep", "Dodge", "Porsche", "Audi", "Mazda", "Mitsubishi", "Suzuki", "Subaru", "Infiniti", "Cadillac", "MoneyGram",
+           "Western Union", "Samsung", "Huawei", "Apple", "Xiaomi", "Geant", "Monoprix", "Spinneys", "Crate & Barrel", "Pottery Barn", "West Elm", "Paul", "Godiva", "Patchi"]
+
 FOOD = {"restaurant", "casual_eatery", "food_and_drink"}
 
 
@@ -109,17 +120,26 @@ MAP = {**dict.fromkeys("بپpb", "b"), **dict.fromkeys("تطt", "t"), **dict.fro
        **dict.fromkeys("دضذd", "d"), **dict.fromkeys("سصزظثsz", "s"), "ش": "$", "خ": "x", "ر": "r", "r": "r", "ل": "l", "l": "l", "م": "m", "m": "m", "ن": "n", "n": "n"}
 
 
+# مجمعات ما لها إلا مكان واحد، فأي "مجمع" ثاني فيه اسمها غلط
+LANDMARK = {"avenues", "افنيوز", "360"}
+
+
 def skeleton(s):
     s = norm(s).replace("تش", "ش").replace("ch", "ش").replace("sh", "ش").replace("kh", "خ").replace("ph", "f").replace("x", "ks")
     s = re.sub(r"c(?=[eiy])", "s", s)
     return re.sub(r"(.)\1+", r"\1", "".join(MAP.get(c, "") for c in s))
 
 
+COMMON = {"مكتبه", "دجاج", "مركز", "مجمع", "وطني", "خليج", "تمويل", "كويتي", "سلطان", "سيتي", "بيت", "بابا"}
+
+
 def alias(text):
-    t, out = text.lower(), []
+    t, out, ar = text.lower(), [], norm(text)
     for k, a in ALIASES:
         if re.search(r"(?<!\w)" + re.escape(k), t):
             out.append(a)
+        elif any(len(norm(w)) > 3 and norm(w) not in COMMON and re.search(r"(?<!\w)" + re.escape(norm(w)) + r"(?!\w)", ar) for w in a.split()):
+            out.append(k)
     return " ".join(out)
 
 
@@ -136,8 +156,7 @@ def load(path, stats):
         nm = re.sub(r"\s+", " ", (p.get("names") or {}).get("primary") or "").strip()
         common = {x[0]: x[1] for x in (p["names"].get("common") or [])} if isinstance(p["names"].get("common"), list) else (p["names"].get("common") or {})
         ar, en = common.get("ar"), common.get("en")
-        if ar:
-            nm, en = ar, en or (nm if nm != ar else "")
+        nm, en = original(nm, ar, en)
         ph = next((x for x in map(phone, p.get("phones") or []) if x), "")
         ln = next((x for x in map(link, (p.get("websites") or []) + (p.get("socials") or [])) if x), "")
         where = " ".join((a.get("freeform") or "") for a in p.get("addresses") or [])
@@ -219,17 +238,23 @@ def merge(osm_rows, extra, stats):
     # معلم معروف (مجمع، مستشفى، سوق) ومكانه بالخريطة غير: النسخة البعيدة غلط
     def words(*s):
         return {"مجمع" if w in ("mall", "مول", "complex", "مجمّع") else "مستشفي" if w == "hospital" else "سوق" if w in ("souq", "souk", "market") else w
-                for x in s for w in re.findall(r"\d+|[^\W\d]+", norm(x))} - {""}
+                for x in s for w in re.findall(r"\d+|[^\W\d]+", norm(x).replace("ڤ", "ف"))} - {""}
+
+    GENERIC = {"مجمع", "city", "grand", "phase", "center", "centre", "مركز", "kw", "سوق"}
 
     marks = [(words(r[0], r[1]), r) for r in osm_rows if r[2] in ("mall", "hospital", "airport") or r[0].startswith("سوق")]
 
     def misplaced(r):
-        if r[2] not in ("mall", "hospital", "shop", "place", "fun") or r[5] >= 8:
+        if r[2] not in ("mall", "hospital", "shop", "place", "fun") or r[5] >= 9:
             return False
         w = words(r[0])
-        if len(w) < 2 or not w & {"مجمع", "مستشفي", "سوق"}:
+        if not w or not (r[2] == "mall" or (len(w) > 1 and w & {"مجمع", "مستشفي", "سوق"})):
             return False
-        same = [o for k, o in marks if w <= k]
+        core = w - GENERIC
+        if r[2] == "mall" and core:
+            same = [o for k, o in marks if o[2] == "mall" and k - GENERIC and (core <= k or (w & LANDMARK & k))]
+        else:
+            same = [o for k, o in marks if w <= k]
         return bool(same) and all(meters((r[3], r[4]), (o[3], o[4])) > 700 for o in same)
 
     before = len(extra)
@@ -253,7 +278,7 @@ def load_atp(path, stats):
         p, (lo, la) = f["properties"], f["geometry"]["coordinates"][:2]
         if p.get("addr:country") not in ("KW", None) or not (p.get("brand") or p.get("phone")):
             continue
-        nm = p.get("name:ar") or p.get("brand:ar") or p.get("name") or p.get("brand")
+        nm = p.get("name") or p.get("brand") or p.get("name:ar")
         if not nm or JUNK.search(nm):
             continue
         tag = next((p[k] for k in ("amenity", "shop", "tourism", "leisure") if p.get(k)), "")
@@ -263,8 +288,48 @@ def load_atp(path, stats):
             nm = f"صراف آلي {nm}"
         elif br and len(br) < 34 and norm(br) and norm(br) not in norm(nm) and norm(nm) not in norm(br) and skeleton(br) != skeleton(nm) and "#" not in br:
             nm = f"{nm} - {br}"
-        en = p.get("brand") if p.get("brand") and norm(p["brand"]) not in norm(nm) else (p.get("name:en") or "")
+        nm, en = original(nm, p.get("name:ar"), p.get("name:en"), p.get("brand"), p.get("brand:ar"))
         oh = (p.get("opening_hours") or "").replace("\t", " ")
         out.append((nm, en, kd, la, lo, 9, (phone(p.get("phone")), link(p.get("website")), oh if len(oh) < 200 else "")))
     stats["atp_kept"] = len(out)
     return out
+
+
+ARABIC = re.compile(r"[\u0600-\u06ff]")
+_FOREIGN = {}
+
+
+def original(name, *others):
+    """الاسم بلغته الأصلية. يرجع (المعروض، باقي الأسماء للبحث).
+    المحل الأجنبي المكتوب بالعربي يرجع إنجليزي، والعربي يبقى عربي، ولا نترجم شي."""
+    if not _FOREIGN:
+        for b in FOREIGN:
+            _FOREIGN[skeleton(b)] = b
+        for k, a in ALIASES:
+            b = next((x for x in FOREIGN if k in x.lower()), None)
+            if b:
+                for w in a.split():
+                    if len(skeleton(w)) >= 4:
+                        _FOREIGN[skeleton(w)] = b
+        _FOREIGN.update({skeleton("كنتاكي"): "KFC", skeleton("صب واي ساندويتش"): "Subway", "btsht": "Pizza Hut"})
+    rest = [o for o in others if o and o != name]
+    shown = name
+    if ARABIC.search(name) and not re.search(r"[A-Za-z]{3}", name):
+        head = re.split(r"\s+-\s+", name)[0]
+        k = skeleton(head)
+        b = _FOREIGN.get(k) if len(k) >= 4 else None
+        if len(k) == 3 and (any(o and not ARABIC.search(o) for o in rest) or norm(head) in {norm(w) for _, a in ALIASES for w in a.split()}):
+            b = _FOREIGN.get(k)
+        if b is None and name.strip() in ("بيتزا هت", "زارا", "ايكيا", "إيكيا", "لولو هايبرماركت", "بوتس"):
+            b = {"بيتزا هت": "Pizza Hut", "زارا": "Zara", "ايكيا": "IKEA", "إيكيا": "IKEA", "بوتس": "Boots"}.get(name.strip(), "LuLu Hypermarket")
+        en = next((o for o in rest if not ARABIC.search(o)), "")
+        if b and (not en or skeleton(en).startswith(skeleton(b)[:3])):
+            tail = name[len(head):]
+            shown = (en if en and len(en) < 40 and not tail else b) + tail
+            rest.insert(0, name)
+    seen, out = {norm(shown)}, []
+    for o in rest:
+        if norm(o) not in seen:
+            seen.add(norm(o))
+            out.append(o)
+    return shown, " ".join(out)
