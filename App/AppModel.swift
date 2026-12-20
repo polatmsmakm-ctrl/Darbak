@@ -1,5 +1,6 @@
 import CoreLocation
 import DarbakCore
+import MapKit
 import SwiftUI
 
 @MainActor
@@ -11,14 +12,25 @@ final class AppModel: NSObject, ObservableObject {
     @Published private(set) var busy = false
     @Published var selected: Place?
     @Published var origin: Place?
-    @Published private(set) var route: Route?
+    /// محطات بالنص قبل الوجهة
+    @Published private(set) var stops: [Place] = []
+    @Published private(set) var choices: [RouteChoice] = []
+    @Published private(set) var choice = 0
+    /// مراحل الرحلة: لكل محطة مسار
+    @Published private(set) var legs: [Route] = []
+    @Published private(set) var leg = 0
+    /// وقت الوصول مع الزحمة من خرائط أبل، بالثواني
+    @Published private(set) var trafficTime: Double?
     @Published private(set) var snap: NavSnapshot?
     @Published private(set) var speed = 0.0
     @Published private(set) var simulating = false
     @Published private(set) var following = true
     @Published private(set) var finished = false
+    @Published private(set) var toast: String?
     @Published var message: String?
     @Published var fastSim = false
+    @Published private(set) var category: String?
+    @Published private(set) var categoryPlaces: [Place] = []
 
     let map = MapController()
     let prefs = Prefs()
@@ -27,10 +39,12 @@ final class AppModel: NSObject, ObservableObject {
     private let speaker = Speaker()
 
     private(set) var index: PlaceIndex?
+    private var cameras: [SpeedCamera] = []
     private var router: Router?
     private var navigator: Navigator?
     private var started = false
     private var centeredOnce = false
+    private var request = 0
 
     // حركة سلسة بين قراءات الـGPS
     private var link: CADisplayLink?
@@ -40,6 +54,16 @@ final class AppModel: NSObject, ObservableObject {
     private var simD = 0.0
     private var rerouting = false
     private var lastReroute = Date.distantPast
+
+    /// المسار اللي نمشي عليه الحين (أو المختار بالمعاينة)
+    var route: Route? { legs.indices.contains(leg) ? legs[leg] : legs.first }
+    var totalDistance: Double { legs.reduce(0) { $0 + $1.distance } }
+    var totalDuration: Double { legs.reduce(0) { $0 + $1.duration } }
+    var totalForks: Int { legs.reduce(0) { $0 + $1.decisions } }
+    private var laterLegs: ArraySlice<Route> { leg + 1 < legs.count ? legs[(leg + 1)...] : [] }
+    var remaining: Double { (snap?.remaining ?? 0) + laterLegs.reduce(0) { $0 + $1.distance } }
+    var remainingTime: Double { (snap?.remainingTime ?? 0) + laterLegs.reduce(0) { $0 + $1.duration } }
+    var destination: Place? { leg < stops.count ? stops[leg] : selected }
 
     // MARK: التشغيل
 
@@ -52,9 +76,14 @@ final class AppModel: NSObject, ObservableObject {
             if let i, let ix = self.index, ix.places.indices.contains(i) { self.select(ix.places[i], fly: false) }
             else if self.selected != nil { self.deselect() }
         }
+        map.onTapSaved = { [weak self] id in
+            guard let self, self.phase == .browse, let x = self.saved.items.first(where: { $0.id == id }) else { return }
+            self.select(x.place, remember: false, fly: false)
+        }
         map.onUserMoved = { [weak self] in if self?.phase == .navigating { self?.following = false } }
         map.apply(lineWidth: prefs.lineWidth, branches: prefs.showBranches)
         map.setBottomMargin(96)
+        refreshSaved()
         location.onUpdate = { [weak self] l in self?.moved(l) }
         #if targetEnvironment(simulator)
         if ["nil", "drive"].contains(ProcessInfo.processInfo.environment["DARBAK_DEMO"] ?? "nil") { location.start(); map.showUser(true) }
@@ -67,24 +96,39 @@ final class AppModel: NSObject, ObservableObject {
 
     private func load() async {
         let b = Bundle.main
-        let r = await Task.detached(priority: .userInitiated) { () -> (Router, PlaceIndex)? in
+        let r = await Task.detached(priority: .userInitiated) { () -> (Router, PlaceIndex, [SpeedCamera])? in
             guard let g = b.url(forResource: "kuwait", withExtension: "graph"), let t = b.url(forResource: "places", withExtension: "tsv"),
                   let graph = try? RoadGraph(contentsOf: g), let tsv = try? String(contentsOf: t, encoding: .utf8) else { return nil }
-            return (Router(graph: graph), PlaceIndex(tsv: tsv))
+            let c = b.url(forResource: "cameras", withExtension: "tsv").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+            return (Router(graph: graph), PlaceIndex(tsv: tsv), SpeedCamera.load(tsv: c))
         }.value
         loading = false
         guard let r else { message = "ملف الشوارع ناقص. ثبّت التطبيق من جديد."; return }
         router = r.0
         index = r.1
+        cameras = r.2
+        showCameras()
         #if targetEnvironment(simulator)
         await demo()
         #endif
     }
 
+    func showCameras() { map.setCameras(prefs.cameras ? cameras.map(\.coord) : []) }
+
+    func refreshSaved() {
+        map.setSaved(saved.items, marks: saved.marks, hidden: saved.hidden, home: saved.home, work: saved.work, car: saved.car)
+    }
+
+    /// الكاميرات المسجلة + اللي علّمها المستخدم بنفسه
+    private var allCameras: [SpeedCamera] {
+        guard prefs.cameras else { return [] }
+        return cameras + saved.items.filter { $0.marks.contains(Mark.camera) }.map { SpeedCamera(coord: $0.place.coord, limit: 0) }
+    }
+
     private func moved(_ l: CLLocation) {
         if !simulating { speed = max(0, l.speed) }
         let c = Coord(l.coordinate.latitude, l.coordinate.longitude)
-        if phase == .navigating, !simulating, let nav = navigator {
+        if phase == .navigating, !simulating, !finished, let nav = navigator {
             let s = nav.update(c, speed: max(0, l.speed), heading: l.course, accuracy: l.horizontalAccuracy)
             if s.offRoute { reroute(c, heading: l.speed > 2 ? l.course : -1) } else { show(s, speed: max(0, l.speed)) }
         } else if !centeredOnce, phase == .browse, selected == nil, inKuwait(c) {
@@ -98,11 +142,13 @@ final class AppModel: NSObject, ObservableObject {
         return c.lat > k.minLat && c.lat < k.maxLat && c.lon > k.minLon && c.lon < k.maxLon
     }
 
+    private var here: Coord? { location.coord.flatMap { inKuwait($0) ? $0 : nil } }
+
     // MARK: التصفح
 
     func recenter() {
         if phase == .navigating { following = true; return }
-        if let c = location.coord, inKuwait(c) { map.fly(to: c, zoom: 15.5) }
+        if let c = here { map.fly(to: c, zoom: 15.5) }
         else if location.denied { message = "فعّل الموقع: الإعدادات ← دربك ← الموقع." }
         else { message = location.coord == nil ? "لسه ما لقينا موقعك." : "موقعك الحالي خارج الكويت." }
     }
@@ -111,8 +157,8 @@ final class AppModel: NSObject, ObservableObject {
         selected = p
         if remember { saved.remember(p) }
         map.setPin(p.coord)
-        map.setBottomMargin(200)
-        if fly { map.fly(to: p.coord, zoom: p.kind == "area" ? 13.5 : 16.5, bottom: 220) }
+        map.setBottomMargin(250)
+        if fly { map.fly(to: p.coord, zoom: p.kind == "area" ? 13.5 : 16.5, bottom: 260) }
     }
 
     func dropPin(_ c: Coord) {
@@ -124,49 +170,174 @@ final class AppModel: NSObject, ObservableObject {
     func deselect() {
         selected = nil
         origin = nil
+        stops = []
         map.setPin(nil)
-        map.setBottomMargin(96)
+        map.setBottomMargin(category == nil ? 96 : 270)
+    }
+
+    func show(category k: String?) {
+        category = k
+        map.filter(k)
+        if selected != nil { deselect() }
+        map.setBottomMargin(k == nil ? 96 : 270)
+        guard let k else { categoryPlaces = []; return }
+        let c = here.flatMap { Geo.distance($0, map.center) < 25_000 ? $0 : nil } ?? map.center
+        categoryPlaces = index?.nearest(kind: k, to: c, limit: 40) ?? []
+        if let f = categoryPlaces.prefix(8).last { map.fit(categoryPlaces.prefix(8).map(\.coord) + [f.coord], top: 150, bottom: 300) }
+    }
+
+    func searchHere() {
+        guard let k = category else { return }
+        categoryPlaces = index?.nearest(kind: k, to: map.center, limit: 40) ?? []
+    }
+
+    func parkHere() {
+        guard let c = here ?? (simulating ? snap?.point : nil) else { message = "ما لقينا موقعك الحين. جرّب برا المبنى."; return }
+        saved.car = ParkedCar(coord: c, date: Date(), area: index?.areaName(near: c) ?? "")
+        flash("حفظنا مكان سيارتك")
+    }
+
+    func showCar() {
+        guard let car = saved.car else { return }
+        select(Place(name: "سيارتي", kind: "car_spot", area: car.area, coord: car.coord), remember: false)
+    }
+
+    func flash(_ t: String) {
+        toast = t
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            if toast == t { toast = nil }
+        }
     }
 
     // MARK: المسار
 
     func preview() {
-        guard let dest = selected, let router, !busy else { return }
-        let here = location.coord
-        guard let start = origin?.coord ?? here.flatMap({ inKuwait($0) ? $0 : nil }) else {
+        guard let dest = selected, let router else { return }
+        phase = .preview
+        map.setBottomMargin(330)
+        guard let start = origin?.coord ?? here else {
             message = location.denied ? "فعّل الموقع من إعدادات الآيفون، أو اختر نقطة البداية بنفسك." : "ما لقينا موقعك داخل الكويت. اختر نقطة البداية بنفسك."
-            route = nil
-            phase = .preview
-            map.setBottomMargin(270)
+            legs = []; choices = []
             return
         }
         busy = true
+        request += 1
+        let id = request, mid = stops, easy = prefs.preferEasy
+        let opt = RouteOptions(avoidHighways: prefs.avoidHighways)
+        trafficTime = nil
         Task {
-            let r = await Task.detached(priority: .userInitiated) { try? router.route(from: start, to: dest.coord) }.value
+            let r = await Task.detached(priority: .userInitiated) { () -> ([RouteChoice], [Route])? in
+                if mid.isEmpty {
+                    guard let c = try? router.choices(from: start, to: dest.coord, options: opt) else { return nil }
+                    return (c, [])
+                }
+                var at = start, out: [Route] = []
+                for p in mid.map(\.coord) + [dest.coord] {
+                    guard let x = try? router.route(from: at, to: p, options: RouteOptions(avoidHighways: opt.avoidHighways, easy: easy)) else { return nil }
+                    out.append(x); at = p
+                }
+                return ([], out)
+            }.value
+            guard id == request, phase == .preview else { return }
             busy = false
-            guard let r else { message = "ما لقينا طريق سيارات لهالمكان."; return }
-            route = r
-            phase = .preview
-            map.setBottomMargin(270)
-            map.setRoute(r.points)
-            map.setTraveled([])
-            map.setJunctions(r.maneuvers.filter { !$0.silent })
-            map.fit(r.points, top: 110, bottom: 300)
+            guard let r else {
+                legs = []; choices = []
+                message = "ما لقينا طريق سيارات لهالمكان."
+                return
+            }
+            choices = r.0
+            leg = 0
+            if r.0.isEmpty { legs = r.1 } else {
+                choice = easy ? (r.0.firstIndex { $0.tag == .easiest } ?? 0) : 0
+                legs = [r.0[choice].route]
+            }
+            drawPreview(fit: true)
+            if mid.isEmpty { askTraffic(start, dest.coord, id) }
         }
     }
 
-    func setOrigin(_ p: Place?) {
-        origin = p
+    func choose(_ i: Int) {
+        guard choices.indices.contains(i) else { return }
+        choice = i
+        legs = [choices[i].route]
+        drawPreview(fit: false)
+    }
+
+    private func drawPreview(fit: Bool) {
+        let pts = legs.flatMap(\.points)
+        map.setAlternates(choices.enumerated().filter { $0.offset != choice }.map(\.element.route.points))
+        map.setRoute(pts)
+        map.setTraveled([])
+        map.setJunctions(legs.flatMap(\.maneuvers).filter { !$0.silent })
+        if fit { map.fit(pts + choices.flatMap { $0.route.points }, top: 110, bottom: 370) }
+    }
+
+    private func askTraffic(_ a: Coord, _ b: Coord, _ id: Int) {
+        let q = MKDirections.Request()
+        q.source = MKMapItem(placemark: MKPlacemark(coordinate: a.cl))
+        q.destination = MKMapItem(placemark: MKPlacemark(coordinate: b.cl))
+        q.transportType = .automobile
+        Task {
+            let r = try? await MKDirections(request: q).calculateETA()
+            trace("apple eta \(r.map { "\(Int($0.expectedTravelTime)) s" } ?? "none")")
+            if id == request, phase == .preview { trafficTime = r?.expectedTravelTime }
+        }
+    }
+
+    func setOrigin(_ p: Place?) { origin = p; preview() }
+
+    func addStop(_ p: Place) {
+        guard phase == .navigating else {
+            stops.append(p)
+            preview()
+            return
+        }
+        // أثناء السواقة: المحطة تصير أول وجهة، والباقي بعدها
+        guard let router, let dest = selected, let from = snap?.point ?? here else { return }
+        let rest = Array(stops.dropFirst(leg)), h = snap?.bearing
+        busy = true
+        Task {
+            let r = await Task.detached(priority: .userInitiated) { () -> [Route]? in
+                var at = from, out: [Route] = []
+                for (i, q) in ([p] + rest + [dest]).enumerated() {
+                    guard let x = try? router.route(from: at, to: q.coord, heading: i == 0 ? h : nil) else { return nil }
+                    out.append(x); at = q.coord
+                }
+                return out
+            }.value
+            busy = false
+            guard phase == .navigating, let r else { message = "ما لقينا طريق لـ \(p.name)."; return }
+            stops = [p] + rest
+            legs = r
+            leg = 0
+            simD = 0
+            begin()
+            flash("أضفنا \(p.name)")
+        }
+    }
+
+    func removeStop(_ i: Int) {
+        guard stops.indices.contains(i), phase == .preview else { return }
+        stops.remove(at: i)
         preview()
     }
 
+    func along(kind: String) -> [(place: Place, at: Double, off: Double)] {
+        guard let r = route, let index else { return [] }
+        return index.along(r, from: phase == .navigating ? (snap?.progress ?? 0) : 0, kind: kind)
+    }
+
     func cancelPreview() {
+        request += 1
+        busy = false
         phase = .browse
-        route = nil
+        legs = []; choices = []; leg = 0
         origin = nil
+        stops = []
         map.clear()
         map.setBottomMargin(96)
-        if let s = selected { map.setPin(s.coord); map.fly(to: s.coord, zoom: 15, bottom: 220) }
+        if let s = selected { map.setPin(s.coord); map.setBottomMargin(250); map.fly(to: s.coord, zoom: 15, bottom: 260) }
     }
 
     // MARK: الملاحة
@@ -177,10 +348,13 @@ final class AppModel: NSObject, ObservableObject {
         finished = false
         following = true
         phase = .navigating
+        leg = 0
+        map.filter(nil); category = nil; categoryPlaces = []
+        map.setAlternates([])
         UIApplication.shared.isIdleTimerDisabled = true
         map.setBottomMargin(118)
         map.showUser(false)
-        begin(r)
+        begin()
         cam = (16.3, 40, r.bearing(at: 0))
         if simulate {
             simD = 0
@@ -198,21 +372,31 @@ final class AppModel: NSObject, ObservableObject {
         }
     }
 
-    private func begin(_ r: Route) {
-        route = r
-        navigator = Navigator(route: r)
+    private func begin() {
+        guard let r = route else { return }
+        navigator = Navigator(route: r, cameras: allCameras)
         shown = 0; fromD = 0; toD = 0; fixTime = CACurrentMediaTime(); frame = 0
+        map.setPin(destination?.coord)
         show(navigator!.advance(to: 0, speed: 0), speed: 0)
     }
 
     private func show(_ s: NavSnapshot, speed v: Double) {
+        if s.arrived, leg + 1 < legs.count {
+            let name = destination?.name ?? ""
+            trace("stop reached \(name)")
+            if prefs.voice { speaker.say("وصلت \(name)، وبعدها نكمّل") }
+            flash("وصلت \(name)")
+            leg += 1
+            simD = 0
+            begin()
+            return
+        }
         snap = s
-        let now = CACurrentMediaTime()
         if abs(s.progress - shown) > 60 { shown = s.progress }
         fromD = shown
         // نتوقع موقع السيارة لين القراءة الجاية، عشان السهم ما يتأخر عند المفرق
         toD = max(shown, min(route?.distance ?? 0, s.progress + v))
-        fixTime = now
+        fixTime = CACurrentMediaTime()
         if let r = route {
             let ahead = r.maneuvers.filter { $0.at > s.progress - 60 && $0.at < s.progress + 2500 }.prefix(4)
             map.setJunctions(Array(ahead))
@@ -227,6 +411,12 @@ final class AppModel: NSObject, ObservableObject {
     /// مسافة بداية عرض تكبير المفرق
     var junctionRange: Double { max(260, min(650, speed * 17)) }
 
+    /// حد السرعة المسجل للشارع الحالي، 0 = غير معروف
+    var speedLimit: Int {
+        guard let r = route, let s = snap, let g = router?.graph else { return 0 }
+        return g.speedLimit(r.legs[r.leg(at: s.progress)])
+    }
+
     @objc private func tick() {
         guard phase == .navigating, let r = route else { return }
         let t = min(1.15, CACurrentMediaTime() - fixTime)
@@ -234,7 +424,7 @@ final class AppModel: NSObject, ObservableObject {
         let p = r.coord(at: shown), h = r.bearing(at: shown + 4)
         map.setPuck(p, bearing: h)
         if frame % 6 == 0 {
-            map.setRoute(r.slice(shown, r.distance))
+            map.setRoute(r.slice(shown, r.distance) + laterLegs.flatMap(\.points))
             map.setTraveled(r.slice(max(0, shown - 1500), shown))
         }
         frame += 1
@@ -248,10 +438,9 @@ final class AppModel: NSObject, ObservableObject {
         cam.pitch += (pitch - cam.pitch) * 0.05
         cam.heading += Geo.turn(from: cam.heading, to: h) * 0.12
         if cam.heading < 0 { cam.heading += 360 } else if cam.heading >= 360 { cam.heading -= 360 }
-        map.follow(p, zoom: cam.zoom, pitch: cam.pitch, heading: cam.heading, top: view(height: 0.6), bottom: 110)
+        let height = map.view.bounds.height
+        map.follow(p, zoom: cam.zoom, pitch: cam.pitch, heading: cam.heading, top: height * 0.6, bottom: 110)
     }
-
-    private func view(height f: CGFloat) -> CGFloat { map.view.bounds.height * f }
 
     private func simStep() {
         guard simulating, let nav = navigator, let r = route else { return }
@@ -265,20 +454,31 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     private func reroute(_ c: Coord, heading: Double) {
-        guard !rerouting, Date().timeIntervalSince(lastReroute) > 4, let router, let dest = selected else { return }
+        guard !rerouting, Date().timeIntervalSince(lastReroute) > 4, let router, let dest = destination else { return }
         rerouting = true
         lastReroute = Date()
-        let leaving = navigator?.abandoned ?? []
+        let leaving = navigator?.abandoned ?? [], opt = RouteOptions(avoidHighways: prefs.avoidHighways)
         Task {
             let r = await Task.detached(priority: .userInitiated) {
-                try? router.route(from: c, to: dest.coord, heading: heading >= 0 ? heading : nil, leaving: leaving)
+                try? router.route(from: c, to: dest.coord, heading: heading >= 0 ? heading : nil, leaving: leaving, options: opt)
             }.value
             rerouting = false
-            guard phase == .navigating, let r else { return }
+            guard phase == .navigating, let r, legs.indices.contains(leg) else { return }
             trace("reroute -> \(r.maneuvers.first { !$0.silent }?.text ?? "")")
             if prefs.voice { speaker.say("غيّرت لك الطريق") }
-            begin(r)
+            legs[leg] = r
+            begin()
         }
+    }
+
+    /// نص مشاركة الرحلة مع الأهل أو الربع
+    var shareText: String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.amSymbol = "ص"; f.pmSymbol = "م"
+        f.dateFormat = "h:mm a"
+        let c = snap?.point ?? selected?.coord ?? Coord(29.37, 47.98)
+        return "أنا بالطريق إلى \(selected?.name ?? "")، وأوصل تقريباً \(f.string(from: Date().addingTimeInterval(remainingTime))).\nموقعي الحين: https://maps.apple.com/?ll=\(String(format: "%.5f,%.5f", c.lat, c.lon))"
     }
 
     func stop() {
@@ -312,14 +512,26 @@ final class AppModel: NSObject, ObservableObject {
         let e = ProcessInfo.processInfo.environment
         guard let mode = e["DARBAK_DEMO"], let index else { return }
         prefs.voice = false
-        guard mode != "home", let to = e["DARBAK_TO"], let dest = index.search(to, near: nil).first else { return }
+        func find(_ q: String) -> Place? { index.search(q, near: nil).first }
+        if mode == "saved" {
+            for (q, m) in [("ستاربكس السالمية", "coffee"), ("مجمع 360", "star"), ("جمعية السرة", Mark.heart), ("مستشفى جابر", "people"), ("الافنيوز", "flag"), ("سوق المباركية", Mark.heart)] {
+                if let p = find(q), !saved.has(p, m) { saved.toggle(m, p) }
+            }
+            refreshSaved()
+            return
+        }
+        if mode == "category" { show(category: e["DARBAK_KIND"] ?? "restaurant"); return }
+        guard mode != "home", let to = e["DARBAK_TO"], let dest = find(to) else { return }
         select(dest)
         if mode == "place" { return }
-        origin = e["DARBAK_FROM"].flatMap { index.search($0, near: nil).first }
+        origin = e["DARBAK_FROM"].flatMap(find)
         if mode == "drive" { while location.coord == nil { try? await Task.sleep(for: .milliseconds(100)) } }
+        if let s = e["DARBAK_STOP"].flatMap(find) { stops = [s] }
+        prefs.preferEasy = e["DARBAK_EASY"] == "1"
         preview()
         while busy { try? await Task.sleep(for: .milliseconds(50)) }
         if mode == "drive" { trace("start"); navigate(simulate: false); return }
+        if mode == "trip" { trace("trip legs \(legs.count)"); navigate(simulate: true); fastSim = true; return }
         guard mode == "nav", let r = route else { return }
         navigate(simulate: true)
         simTimer?.invalidate()

@@ -15,6 +15,7 @@ final class MapController: NSObject {
     var onLongPress: ((Coord) -> Void)?
     /// رقم المكان المضغوط بالفهرس، أو nil إذا ضغط على فراغ
     var onTap: ((Int?) -> Void)?
+    var onTapSaved: ((UUID) -> Void)?
     var onUserMoved: (() -> Void)?
     var onHeading: ((Double) -> Void)?
 
@@ -23,6 +24,9 @@ final class MapController: NSObject {
     private var shapes: [String: MLNShape] = [:]
     private var lineWidth = 5.0
     private var branchesVisible = true
+    private var markList: [Mark] = []
+    private var category: String?
+    private var original: NSPredicate?
 
     override init() {
         view = MLNMapView(frame: UIScreen.main.bounds, styleURL: Self.url(dark: false))
@@ -46,8 +50,16 @@ final class MapController: NSObject {
         view.addGestureRecognizer(tap)
     }
 
+    /// النمط والخريطة والخطوط كلها داخل التطبيق، فنكتب مسارها الفعلي بالملف
     private static func url(dark: Bool) -> URL {
-        Bundle.main.url(forResource: dark ? "style-dark" : "style-light", withExtension: "json")!
+        let name = dark ? "style-dark" : "style-light"
+        let src = Bundle.main.url(forResource: name, withExtension: "json")!
+        let base = Bundle.main.resourceURL!.absoluteString
+        let out = FileManager.default.temporaryDirectory.appending(path: name + ".json")
+        guard let t = try? String(contentsOf: src, encoding: .utf8) else { return src }
+        let s = t.replacingOccurrences(of: "__BUNDLE__", with: base.hasSuffix("/") ? String(base.dropLast()) : base)
+        try? s.write(to: out, atomically: true, encoding: .utf8)
+        return out
     }
 
     func setDark(_ on: Bool) {
@@ -94,6 +106,54 @@ final class MapController: NSObject {
         set("forks", MLNShapeCollectionFeature(shapes: dots))
     }
 
+    func setAlternates(_ l: [[Coord]]) { set("alternates", MLNShapeCollectionFeature(shapes: l.filter { $0.count > 1 }.map(line))) }
+
+    func setCameras(_ c: [Coord]) {
+        set("cameras", MLNShapeCollectionFeature(shapes: c.map { let f = MLNPointFeature(); f.coordinate = $0.cl; return f }))
+    }
+
+    func setSaved(_ items: [SavedItem], marks: [Mark], hidden: Set<String>, home: Place?, work: Place?, car: ParkedCar?) {
+        markList = marks
+        registerMarks()
+        func point(_ c: Coord, _ n: String, _ icon: String, _ id: String) -> MLNPointFeature {
+            let f = MLNPointFeature()
+            f.coordinate = c.cl
+            f.attributes = ["n": n, "icon": icon, "id": id]
+            return f
+        }
+        let known = Set(marks.map(\.id))
+        var l: [MLNPointFeature] = items.compactMap { x in
+            guard let m = x.marks.first(where: { known.contains($0) && !hidden.contains($0) }) else { return nil }
+            return point(x.place.coord, x.title, "mark-" + m, x.id.uuidString)
+        }
+        if let home { l.append(point(home.coord, "البيت", "mark-_home", "")) }
+        if let work { l.append(point(work.coord, "الدوام", "mark-_work", "")) }
+        if let car { l.append(point(car.coord, "سيارتي", "mark-_car", "")) }
+        set("saved", MLNShapeCollectionFeature(shapes: l))
+    }
+
+    private func registerMarks() {
+        guard ready, let st = view.style else { return }
+        let extra = [Mark(id: "_home", name: "", icon: "house.fill", color: 3), Mark(id: "_work", name: "", icon: "briefcase.fill", color: 3), Mark(id: "_car", name: "", icon: "car.fill", color: 7)]
+        for m in markList + extra { st.setImage(markImage(m), forName: "mark-" + m.id) }
+    }
+
+    /// عرض تصنيف واحد بس على الخريطة، nil = الكل
+    func filter(_ kind: String?) {
+        category = kind
+        guard ready, let st = view.style, let a = st.layer(withIdentifier: "poi-a") as? MLNSymbolStyleLayer, let b = st.layer(withIdentifier: "poi-b") as? MLNSymbolStyleLayer else { return }
+        if original == nil { original = a.predicate }
+        if let kind {
+            a.predicate = NSPredicate(format: "k == %@", kind)
+            a.minimumZoomLevel = 9
+            b.isVisible = false
+        } else {
+            a.predicate = original
+            a.minimumZoomLevel = 14.5
+            b.isVisible = true
+        }
+    }
+
     func setPin(_ c: Coord?) {
         guard let c else { set("pin", empty); return }
         let f = MLNPointFeature()
@@ -110,7 +170,7 @@ final class MapController: NSObject {
     }
 
     func clear() {
-        setRoute([]); setTraveled([]); setJunctions([]); setPuck(nil)
+        setRoute([]); setAlternates([]); setTraveled([]); setJunctions([]); setPuck(nil)
     }
 
     func apply(lineWidth w: Double, branches: Bool) {
@@ -160,11 +220,38 @@ final class MapController: NSObject {
 
     @objc private func tapped(_ g: UITapGestureRecognizer) {
         let p = g.location(in: view), r = CGRect(x: p.x - 16, y: p.y - 16, width: 32, height: 32)
+        let mine = view.visibleFeatures(in: r, styleLayerIdentifiers: ["saved"]).compactMap { ($0.attribute(forKey: "id") as? String).flatMap(UUID.init) }
+        if let id = mine.first { onTapSaved?(id); return }
         let hit = view.visibleFeatures(in: r, styleLayerIdentifiers: ["poi-a", "poi-b"]).min {
             let a = view.convert($0.coordinate, toPointTo: view), b = view.convert($1.coordinate, toPointTo: view)
             return hypot(a.x - p.x, a.y - p.y) < hypot(b.x - p.x, b.y - p.y)
         }
         onTap?((hit?.attribute(forKey: "i") as? NSNumber)?.intValue)
+    }
+
+    private func markImage(_ m: Mark) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 34, height: 42)).image { _ in
+            let tip = UIBezierPath()
+            tip.move(to: CGPoint(x: 10, y: 29)); tip.addLine(to: CGPoint(x: 17, y: 41)); tip.addLine(to: CGPoint(x: 24, y: 29)); tip.close()
+            let o = UIBezierPath(ovalIn: CGRect(x: 2, y: 2, width: 30, height: 30))
+            UIColor.white.setStroke(); tip.lineWidth = 3; tip.stroke(); o.lineWidth = 3; o.stroke()
+            m.uiColor.setFill(); tip.fill(); o.fill()
+            let cfg = UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+            if let s = UIImage(systemName: m.icon, withConfiguration: cfg)?.withTintColor(.white, renderingMode: .alwaysOriginal) {
+                let k = min(1, 18 / max(s.size.width, s.size.height)), w = s.size.width * k, h = s.size.height * k
+                s.draw(in: CGRect(x: 17 - w / 2, y: 17 - h / 2, width: w, height: h))
+            }
+        }
+    }
+
+    private func cameraImage() -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 28, height: 28)).image { _ in
+            let r = UIBezierPath(roundedRect: CGRect(x: 1.5, y: 1.5, width: 25, height: 25), cornerRadius: 7)
+            UIColor(red: 0.75, green: 0.18, blue: 0.2, alpha: 1).setFill(); r.fill()
+            UIColor.white.setStroke(); r.lineWidth = 1.5; r.stroke()
+            let s = UIImage(systemName: "camera.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold))!.withTintColor(.white, renderingMode: .alwaysOriginal)
+            s.draw(at: CGPoint(x: 14 - s.size.width / 2, y: 14 - s.size.height / 2))
+        }
     }
 
     private func poiImage(_ kind: String) -> UIImage {
@@ -226,7 +313,11 @@ extension MapController: MLNMapViewDelegate {
         style.setImage(pinImage(), forName: "pin")
         for k in PlaceIndex.kindNames.keys { style.setImage(poiImage(k), forName: "poi-" + k) }
         if let u = Bundle.main.url(forResource: "poi", withExtension: "geojson") { (style.source(withIdentifier: "places") as? MLNShapeSource)?.url = u }
+        style.setImage(cameraImage(), forName: "camera")
         ready = true
+        registerMarks()
+        original = nil
+        filter(category)
         for (k, v) in shapes { (style.source(withIdentifier: k) as? MLNShapeSource)?.shape = v }
         apply(lineWidth: lineWidth, branches: branchesVisible)
     }

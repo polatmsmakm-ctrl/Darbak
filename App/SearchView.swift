@@ -14,9 +14,6 @@ struct SearchView: View {
     @State private var searched = false
     @FocusState private var focused: Bool
 
-    private let categories = [("restaurant", "مطاعم"), ("cafe", "كوفي"), ("coop", "جمعيات"), ("fuel", "بنزين"), ("mosque", "مساجد"), ("pharmacy", "صيدليات"),
-                              ("hospital", "مستشفيات"), ("market", "بقالات"), ("mall", "مجمعات"), ("bank", "بنوك")]
-
     private var near: Coord { model.location.coord.flatMap { model.inKuwait($0) ? $0 : nil } ?? model.map.center }
 
     var body: some View {
@@ -26,30 +23,23 @@ struct SearchView: View {
                     if offersMyLocation {
                         Button { pick(Place(name: "موقعي", kind: "me", coord: near)) } label: { Label("موقعي الحالي", systemImage: "location.fill") }
                     }
-                    Section("الأقرب لك") {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(categories, id: \.0) { k, name in
-                                    Button { results = model.index?.nearest(kind: k, to: near, limit: 80) ?? [] } label: {
-                                        Label(name, systemImage: Place.icons[k] ?? "mappin").font(.subheadline.weight(.medium)).padding(.horizontal, 12).frame(height: 44)
-                                            .background(Color.secondary.opacity(0.12), in: Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
+                    let quick = [saved.home, saved.work].compactMap { $0 }
+                    if !quick.isEmpty || !saved.items.isEmpty {
+                        Section("أماكني") {
+                            ForEach(quick) { row($0) }
+                            ForEach(saved.items.prefix(6)) { mine($0) }
                         }
-                        .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
                     }
-                    let quick = [saved.home, saved.work].compactMap { $0 } + saved.favorites
-                    if !quick.isEmpty { Section("المحفوظة") { ForEach(quick) { row($0) } } }
                     if !saved.recents.isEmpty {
                         Section("آخر بحث") {
                             ForEach(saved.recents) { row($0) }.onDelete { saved.recents.remove(atOffsets: $0) }
                         }
                     }
                 } else {
+                    let own = saved.search(query)
+                    if !own.isEmpty { Section("من أماكني") { ForEach(own) { mine($0) } } }
                     ForEach(results) { row($0) }
-                    if searched && results.isEmpty {
+                    if searched && results.isEmpty && own.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("ما لقينا «\(query)»").font(.headline)
                             Text("جرّب اسم ثاني، أو اكتب المنطقة والقطعة والشارع، مثل: الجابرية ق7 ش3. وتقدر تضغط مطوّل على الخريطة وتحدد المكان.")
@@ -101,17 +91,24 @@ struct SearchView: View {
         onPick(p)
     }
 
-    private func row(_ p: Place) -> some View {
-        Button { pick(p) } label: {
+    private func mine(_ x: SavedItem) -> some View {
+        Button { pick(x.place) } label: {
             HStack(spacing: 14) {
-                Image(systemName: p.icon).foregroundStyle(Color.route).frame(width: 28)
+                MarkBadge(mark: x.marks.first.flatMap(saved.mark) ?? Mark.defaults[1], size: 30)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(p.name).lineLimit(1)
-                    Text(p.subtitle(from: near)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                    Text(x.title).lineLimit(1)
+                    Text(x.place.subtitle(from: near)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
             .contentShape(Rectangle()).frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func row(_ p: Place) -> some View {
+        Button { pick(p) } label: {
+            PlaceRow(place: p, from: near)
         }
         .buttonStyle(.plain)
     }
@@ -121,7 +118,7 @@ struct SettingsView: View {
     @EnvironmentObject var prefs: Prefs
     @EnvironmentObject var saved: SavedPlaces
     @Environment(\.dismiss) private var dismiss
-    @Binding var sheet: RootView.Sheet?
+    @Binding var sheet: Sheet?
 
     var body: some View {
         NavigationStack {
@@ -143,6 +140,11 @@ struct SettingsView: View {
                     Toggle("تقريب الخريطة تلقائياً", isOn: $prefs.autoZoom)
                     Toggle("التنبيه الصوتي", isOn: $prefs.voice)
                 }
+                Section {
+                    Toggle("اختر الطريق الأسهل تلقائياً", isOn: $prefs.preferEasy)
+                    Toggle("تجنّب الطرق السريعة", isOn: $prefs.avoidHighways)
+                    Toggle("تنبيه كاميرات السرعة", isOn: $prefs.cameras)
+                } header: { Text("الطريق") } footer: { Text("الأسهل يعني أقل مفارق ومخارج حتى لو زاد الوقت شوي. والكاميرات المسجلة قليلة ومو كلها؛ ضيف أي كاميرا تعرفها بعلامة «كاميرا سرعة» ونبهناك عليها.") }
                 Section("شكل الخريطة") {
                     Picker("المظهر", selection: $prefs.theme) { Text("تلقائي").tag(0); Text("نهاري").tag(1); Text("ليلي").tag(2) }.pickerStyle(.segmented)
                 }
@@ -151,7 +153,7 @@ struct SettingsView: View {
                     place("الدوام", saved.work, .work) { saved.work = nil }
                 }
                 Section {
-                    Text("الشوارع والأماكن من OpenStreetMap ومساهميه (ODbL)، ومحلات إضافية من Overture Maps Foundation: ميتا ومايكروسوفت (CDLA-Permissive-2.0) وFoursquare (Apache 2.0)، بعد تنظيفها ودمجها. الخريطة من OpenFreeMap وOpenMapTiles. المسارات تنحسب داخل جهازك. بس رسم الخريطة ينزل من النت حسب المنطقة اللي تشوفها.")
+                    Text("الشوارع والأماكن من OpenStreetMap ومساهميه (ODbL)، ومحلات إضافية من Overture Maps Foundation: ميتا ومايكروسوفت (CDLA-Permissive-2.0) وFoursquare (Apache 2.0)، بعد تنظيفها ودمجها. تصميم بيانات الخريطة © OpenMapTiles. وفروع الشركات من All The Places (CC0). الخريطة والبحث والمسارات كلها داخل جهازك وتشتغل بدون نت. القمر الصناعي ووقت الزحمة بس يجون من خرائط أبل ويحتاجون نت.")
                         .font(.footnote).foregroundStyle(.secondary)
                     Text("اتبع اللوحات والطريق قدامك دايماً، لأن بيانات الخريطة ممكن تكون قديمة ببعض الأماكن، وبعض المحلات ممكن تكون سكّرت أو انتقلت.").font(.footnote).foregroundStyle(.secondary)
                 }
@@ -162,7 +164,7 @@ struct SettingsView: View {
         .environment(\.layoutDirection, .rightToLeft)
     }
 
-    private func place(_ t: String, _ p: Place?, _ s: RootView.Sheet, clear: @escaping () -> Void) -> some View {
+    private func place(_ t: String, _ p: Place?, _ s: Sheet, clear: @escaping () -> Void) -> some View {
         HStack {
             Text(t)
             Spacer()

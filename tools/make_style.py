@@ -97,6 +97,7 @@ def style(p):
     text("label-street", "transportation_name", 11.5, ["in", ["get", "class"], ["literal", ["minor", "service", "tertiary"]]], "sub", minzoom=15, layout=line)
     text("label-road", "transportation_name", 12.5, ["in", ["get", "class"], ["literal", ["motorway", "trunk", "primary", "secondary"]]], "text", "Noto Sans Bold", 12, layout=line, field=ROAD)
     # المسار: التفرعات متقطعة، وخطنا نحيل فوقها
+    L.append(dict(id="alternates", type="line", source="alternates", layout={"line-cap": "round", "line-join": "round"}, paint={"line-color": p["sub"], "line-width": 4, "line-opacity": .6}))
     rnd = {"line-cap": "round", "line-join": "round"}
     L.append(dict(id="traveled", type="line", source="traveled", layout=rnd, paint={"line-color": p["sub"], "line-width": 3, "line-opacity": .45}))
     L.append(dict(id="branches", type="line", source="branches", minzoom=13.5, layout={"line-join": "round"},
@@ -110,7 +111,7 @@ def style(p):
                    ["mosque"], "#2E8B57", ["fuel", "car", "parking"], "#6B5FA8", ["park", "beach", "sport"], "#4A9A4A", "#7A7F88"]
     # الأهم يظهر أول، والباقي كل ما قرّبت
     for z, mz, f in (("a", 14.5, ["in", ["get", "k"], ["literal", ["coop", "hospital", "mall", "airport", "university"]]]),
-                     ("b", 16, ["!", ["in", ["get", "k"], ["literal", ["coop", "hospital", "mall", "airport", "university"]]]])):
+                     ("b", 16, ["all", [">", ["get", "w"], 0], ["!", ["in", ["get", "k"], ["literal", ["coop", "hospital", "mall", "airport", "university"]]]]])):
         L.append({"id": f"poi-{z}", "type": "symbol", "source": "places", "minzoom": mz, "filter": f,
                   "layout": {"icon-image": ["concat", "poi-", ["get", "k"]], "icon-size": 1, "icon-allow-overlap": False, "text-field": ["get", "n"], "text-font": ["Noto Sans Regular"],
                              "text-size": 11, "text-max-width": 9, "text-anchor": "top", "text-offset": [0, 1.0], "text-optional": True, "symbol-sort-key": ["-", 10, ["get", "w"]]},
@@ -119,15 +120,20 @@ def style(p):
     text("label-suburb", "place", ["interpolate", ["linear"], ["zoom"], 10, 11, 14, 15], ["in", ["get", "class"], ["literal", ["suburb", "village"]]], "text", "Noto Sans Bold", 10.5)
     text("label-town", "place", ["interpolate", ["linear"], ["zoom"], 7, 12, 13, 18], ["in", ["get", "class"], ["literal", ["town", "city"]]], "text", "Noto Sans Bold", 6, 14.5)
 
+    L.append(dict(id="cameras", type="symbol", source="cameras", minzoom=12, layout={"icon-image": "camera", "icon-allow-overlap": True, "icon-ignore-placement": True}))
+    L.append(dict(id="saved", type="symbol", source="saved", layout={"icon-image": ["get", "icon"], "icon-allow-overlap": True, "icon-ignore-placement": True, "icon-anchor": "bottom",
+                  "text-field": ["step", ["zoom"], "", 13, ["get", "n"]], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-anchor": "top", "text-offset": [0, .25], "text-optional": True},
+                  paint={"text-color": p["text"], **halo}))
     L.append(dict(id="pin", type="symbol", source="pin", layout={"icon-image": "pin", "icon-anchor": "bottom", "icon-allow-overlap": True, "icon-ignore-placement": True}))
     L.append(dict(id="puck", type="symbol", source="puck", layout={"icon-image": "puck", "icon-rotate": ["get", "bearing"], "icon-rotation-alignment": "map",
                   "icon-pitch-alignment": "map", "icon-allow-overlap": True, "icon-ignore-placement": True}))
 
     empty = {"type": "FeatureCollection", "features": []}
     return {"version": 8, "name": "Darbak", "center": [47.98, 29.34], "zoom": 10,
-            "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
-            "sources": {"osm": {"type": "vector", "url": "https://tiles.openfreemap.org/planet"},
-                        **{k: {"type": "geojson", "data": empty} for k in ("places", "traveled", "branches", "route", "forks", "pin", "puck")}},
+            "glyphs": "__BUNDLE__/fonts/{fontstack}/{range}.pbf",
+            "sources": {"osm": {"type": "vector", "url": "pmtiles://__BUNDLE__/kuwait.pmtiles",
+                                    "attribution": '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> <a href="https://openmaptiles.org">© OpenMapTiles</a> <a href="https://overturemaps.org">Overture Maps</a>'},
+                        **{k: {"type": "geojson", "data": empty} for k in ("places", "alternates", "saved", "cameras", "traveled", "branches", "route", "forks", "pin", "puck")}},
             "layers": L}
 
 

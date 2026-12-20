@@ -27,6 +27,20 @@ shot 9b-search 14 DARBAK_DEMO=home DARBAK_SHEET=search "DARBAK_QUERY=ستارب�
 shot 2b-cafe 16 DARBAK_DEMO=place "DARBAK_TO=ستاربكس السالمية"
 shot 10-settings 14 DARBAK_DEMO=home DARBAK_SHEET=settings
 shot 11-steps 18 DARBAK_DEMO=route "DARBAK_FROM=$A" "DARBAK_TO=$B" DARBAK_SHEET=steps
+J="الجابرية"; C="العاصمة مول"
+shot 16-choices 16 DARBAK_DEMO=route "DARBAK_FROM=$J" "DARBAK_TO=$C"
+shot 17-saved-map 14 DARBAK_DEMO=saved
+shot 18-saved-list 14 DARBAK_DEMO=saved DARBAK_SHEET=saved
+shot 19-marks 14 DARBAK_DEMO=place "DARBAK_TO=ستاربكس السالمية" DARBAK_SHEET=marks
+shot 20-category 14 DARBAK_DEMO=category DARBAK_KIND=cafe
+shot 21-satellite 24 DARBAK_DEMO=place "DARBAK_TO=مجمع 360" DARBAK_SHEET=satellite
+shot 22-traffic 24 DARBAK_DEMO=home DARBAK_SHEET=traffic
+shot 23-along 16 DARBAK_DEMO=route "DARBAK_FROM=$A" "DARBAK_TO=$B" DARBAK_SHEET=along
+shot 24-dark-map 14 DARBAK_DEMO=home
+# رحلة بمحطة بالنص، مسرّعة
+rm -f "$(xcrun simctl get_app_container $ID $APP data)/Documents/nav.log"
+shot 25-trip 75 DARBAK_DEMO=trip "DARBAK_FROM=$J" "DARBAK_STOP=جمعية السرة" "DARBAK_TO=مجمع 360"
+cp "$(xcrun simctl get_app_container $ID $APP data)/Documents/nav.log" "$OUT/trip.log"; cat "$OUT/trip.log"
 # سواقة حقيقية بالـGPS: السايق يفوّت المخرج، ولازم التطبيق يغيّر الطريق
 xcrun simctl privacy $ID grant location $APP
 xcrun simctl location $ID set "$(head -1 tools/missed_exit.txt)"

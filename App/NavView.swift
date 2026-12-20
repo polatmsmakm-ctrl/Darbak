@@ -32,11 +32,21 @@ extension Maneuver {
 struct NavOverlay: View {
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var prefs: Prefs
+    @Binding var sheet: Sheet?
 
     var body: some View {
         VStack(spacing: 8) {
             if let s = model.snap {
                 if s.arrived { arrived } else { banner(s) }
+            }
+            if let c = model.snap?.camera, c.distance < 900, model.snap?.arrived != true {
+                HStack(spacing: 10) {
+                    Image(systemName: "camera.fill")
+                    Text("كاميرا سرعة بعد \(Phrases.distance(c.distance))" + (c.limit > 0 ? "، الحد \(c.limit)" : ""))
+                    Spacer()
+                }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.white).padding(.horizontal, 16).frame(height: 42)
+                .background(Color(red: 0.75, green: 0.18, blue: 0.2), in: Capsule())
             }
             Spacer()
             HStack(alignment: .bottom) {
@@ -48,6 +58,13 @@ struct NavOverlay: View {
                 }
                 Spacer()
                 VStack(spacing: 10) {
+                    if model.snap?.arrived != true {
+                        RoundButton(icon: "fuelpump", label: "أماكن على الطريق") { sheet = .along }
+                        ShareLink(item: model.shareText) {
+                            Image(systemName: "square.and.arrow.up").font(.system(size: 18, weight: .semibold)).foregroundStyle(Color.primary).frame(width: 48, height: 48).background(.regularMaterial, in: Circle())
+                        }
+                        .accessibilityLabel("شارك الرحلة")
+                    }
                     if model.simulating {
                         RoundButton(icon: model.fastSim ? "forward.fill" : "forward", label: "تسريع التجربة", tint: model.fastSim ? .route : .primary) { model.fastSim.toggle() }
                     }
@@ -129,6 +146,8 @@ struct NavOverlay: View {
         VStack(spacing: 14) {
             Label("وصلت", systemImage: "checkmark.circle.fill").font(.title.weight(.bold))
             Text(model.selected?.name ?? "").font(.headline).opacity(0.9)
+            Button { model.parkHere() } label: { Label("احفظ مكان السيارة", systemImage: "parkingsign").font(.headline).frame(maxWidth: .infinity, minHeight: 46) }
+                .buttonStyle(.bordered).tint(.white)
             Button { model.stop() } label: { Text("تم").font(.headline).frame(maxWidth: .infinity, minHeight: 50) }
                 .buttonStyle(.borderedProminent).tint(.route)
         }
@@ -137,16 +156,21 @@ struct NavOverlay: View {
 
     private var bottom: some View {
         HStack(spacing: 12) {
-            if let s = model.snap {
+            if model.snap != nil {
                 VStack(spacing: 0) {
                     Text("\(Int(model.speed * 3.6))").font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit()
                     Text("كم/س").font(.caption2).foregroundStyle(.secondary)
                 }
                 .frame(width: 54)
+                .foregroundStyle(over ? Color.red : Color.primary)
+                if model.speedLimit > 0 {
+                    Text("\(model.speedLimit)").font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(.black).frame(width: 38, height: 38)
+                        .background(.white, in: Circle()).overlay(Circle().strokeBorder(.red, lineWidth: 4)).accessibilityLabel("حد السرعة \(model.speedLimit)")
+                }
                 Divider().frame(height: 38)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(Phrases.duration(s.remainingTime)).font(.title3.weight(.bold))
-                    Text("\(Phrases.distance(s.remaining)) · توصل \(eta(s.remainingTime))").font(.subheadline).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(Phrases.duration(model.remainingTime)).font(.title3.weight(.bold))
+                    Text("\(Phrases.distance(model.remaining)) · \(eta(model.remainingTime))").font(.subheadline).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
             Spacer()
@@ -156,6 +180,8 @@ struct NavOverlay: View {
         .padding(.horizontal, 14).padding(.vertical, 12)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
     }
+
+    private var over: Bool { model.speedLimit > 0 && model.speed * 3.6 > Double(model.speedLimit) + 5 }
 
     private func eta(_ s: Double) -> String {
         let f = DateFormatter()

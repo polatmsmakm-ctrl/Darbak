@@ -6,3 +6,6 @@ App/Resources/places.tsv
 .DS_Store
 __pycache__/
 App/Resources/poi.geojson
+App/Resources/cameras.tsv
+App/Resources/kuwait.pmtiles
+App/Resources/fonts/
