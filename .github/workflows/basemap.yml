@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: "21" }
+        with: { distribution: temurin, java-version: "25" }
       - name: OSM extract
         run: |
           git clone -q --depth 1 -b ci-data "https://github.com/${{ github.repository }}.git" d
