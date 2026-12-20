@@ -1,0 +1,55 @@
+name: CarPlay check
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/carplay.yml", "App/CarPlay.swift"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  car:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Map data
+        run: |
+          git fetch --depth 1 origin ci-data
+          for f in kuwait.graph places.tsv poi.geojson hazards.tsv limits.geojson; do git show FETCH_HEAD:$f > App/Resources/$f; done
+          git fetch --depth 1 origin ci-basemap
+          git show FETCH_HEAD:kuwait.pmtiles > App/Resources/kuwait.pmtiles
+          git archive FETCH_HEAD fonts | tar x -C App/Resources
+          python3 tools/fill_fonts.py App/Resources/fonts
+      - run: brew install xcodegen && xcodegen generate
+      - name: Build with the CarPlay entitlement (simulator only)
+        run: |
+          ID=$(xcrun simctl list devices available | grep -E "iPhone .*Pro Max" | tail -1 | grep -oE "[0-9A-F-]{36}"); echo "ID=$ID" >> $GITHUB_ENV
+          xcodebuild -project Darbak.xcodeproj -scheme Darbak -configuration Release -sdk iphonesimulator -destination "id=$ID" -derivedDataPath build \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES AD_HOC_CODE_SIGNING_ALLOWED=YES build 2>&1 | tee build.log | grep -E "error:|BUILD" || true
+          A=build/Build/Products/Release-iphonesimulator/Darbak.app; ls $A
+          codesign -f -s - --entitlements CarPlay/CarPlay.entitlements $A && codesign -d --entitlements - $A
+      - name: Run on the CarPlay display
+        run: |
+          mkdir -p /tmp/s
+          defaults write com.apple.iphonesimulator CarPlay -bool YES
+          defaults write com.apple.iphonesimulator CarPlayExtraOptions -bool YES
+          xcrun simctl boot $ID; xcrun simctl bootstatus $ID -b > /dev/null
+          xcrun simctl install $ID build/Build/Products/Release-iphonesimulator/Darbak.app
+          xcrun simctl privacy $ID grant location com.rashid.darbak
+          open -a Simulator; sleep 20
+          osascript -e 'tell application "System Events" to tell process "Simulator" to get name of every menu item of menu 1 of menu item "External Displays" of menu "I/O" of menu bar 1' || true
+          osascript -e 'tell application "System Events" to tell process "Simulator" to click menu item 1 of menu 1 of menu item "External Displays" of menu "I/O" of menu bar 1' || true
+          osascript -e 'tell application "System Events" to tell process "Simulator" to click (first menu item of menu 1 of menu item "External Displays" of menu "I/O" of menu bar 1 whose name contains "CarPlay")' || true
+          sleep 20
+          screencapture -x /tmp/s/car-desktop1.png || true
+          xcrun simctl io $ID enumerate | tee /tmp/s/displays.txt
+          xcrun simctl io $ID screenshot --display=external /tmp/s/car-home.png || true
+          SIMCTL_CHILD_DARBAK_DEMO=trip SIMCTL_CHILD_DARBAK_FROM="الشويخ الصناعية" SIMCTL_CHILD_DARBAK_TO="الفحيحيل" xcrun simctl launch $ID com.rashid.darbak
+          sleep 25
+          xcrun simctl io $ID screenshot --display=external /tmp/s/car-nav.png || true
+          screencapture -x /tmp/s/car-desktop2.png || true
+      - name: Publish
+        if: always()
+        run: |
+          mkdir -p /tmp/s && cd /tmp/s && git init -q -b ci-car && git config user.name a && git config user.email a@b.c && git add . && git commit -qm car --allow-empty
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-car
