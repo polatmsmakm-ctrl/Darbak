@@ -1,0 +1,14 @@
+{
+  "last_release": "2026-12-16.0",
+  "last_run": "2026-12-20T16:25:02.984534+00:00",
+  "theme": "places",
+  "type": "place",
+  "bbox": {
+    "xmin": 46.5,
+    "ymin": 28.5,
+    "xmax": 48.7,
+    "ymax": 30.15
+  },
+  "backend": "geojsonseq",
+  "output": "/tmp/d/overture.geojsonl"
+}
