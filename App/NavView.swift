@@ -192,7 +192,7 @@ struct JunctionView: View {
             // نوسّع الرسم بالعرض إذا الفروع متقاربة، عشان يبان الفرق بينها
             let widest = max(24, arms.flatMap { $0 }.map { abs($0.x) }.max() ?? 24)
             let sy = size.height / (ahead + behind)
-            let sx = min(sy * 2.6, max(sy * 0.75, (size.width * 0.40) / widest))
+            let sx = min(sy * 4.2, max(sy * 0.75, (size.width * 0.40) / widest))
             let o = CGPoint(x: size.width / 2, y: size.height - behind * sy)
             func path(_ p: [CGPoint]) -> Path {
                 var q = Path()
@@ -215,11 +215,14 @@ struct JunctionView: View {
             let blue = dark ? Color(red: 0.36, green: 0.65, blue: 1) : Color.route
             let w = max(4, min(8, prefs.lineWidth))
             if let i = maneuver.branches.firstIndex(where: \.isOurs) {
-                let mine = tail + arms[i].dropFirst()
+                // نقاط متقاربة عشان السهم يوصل لين حافة الرسم
+                let full = route.slice(maneuver.at - behind, maneuver.at) + Geo.prefix(maneuver.branches[i].points, ahead).dropFirst()
+                let len = Geo.length(full)
+                let mine = stride(from: 0, through: len, by: 3).map { local(Geo.point(on: full, at: $0)) }
                 // نوقف الخط قبل حافة الرسم ونحط راس السهم
                 var pts = mine.map { CGPoint(x: o.x + $0.x * sx, y: o.y + $0.y * sy) }
-                let box = CGRect(origin: .zero, size: size).insetBy(dx: 18, dy: 18)
-                while pts.count > 3, let l = pts.last, !box.contains(l) { pts.removeLast() }
+                let box = CGRect(origin: .zero, size: size).insetBy(dx: 20, dy: 20)
+                if let exit = pts.firstIndex(where: { $0.y < box.minY || $0.x < box.minX || $0.x > box.maxX }), exit > 3 { pts = Array(pts[..<exit]) }
                 if pts.count >= 2 {
                     var q = Path(); q.addLines(pts)
                     g.stroke(q, with: .color(blue), style: round(w))

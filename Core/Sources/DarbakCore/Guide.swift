@@ -194,7 +194,7 @@ struct Guide {
         }
         var toward = "", road = ""
         var j = next
-        while j < r.legs.count, r.legStart[j] - at < 1500 {
+        while j < r.legs.count, r.legStart[j] - at < 2500 {
             let d = r.legs[j]
             if toward.isEmpty, j == next || graph.has(d, F.link), r.legStart[j] - at < 60 { toward = graph.destination(d) }
             if !graph.has(d, F.link) {

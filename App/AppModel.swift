@@ -56,7 +56,7 @@ final class AppModel: NSObject, ObservableObject {
         map.setBottomMargin(96)
         location.onUpdate = { [weak self] l in self?.moved(l) }
         #if targetEnvironment(simulator)
-        if ProcessInfo.processInfo.environment["DARBAK_DEMO"] == nil { location.start(); map.showUser(true) }
+        if ["nil", "drive"].contains(ProcessInfo.processInfo.environment["DARBAK_DEMO"] ?? "nil") { location.start(); map.showUser(true) }
         #else
         location.start()
         map.showUser(true)
@@ -110,6 +110,7 @@ final class AppModel: NSObject, ObservableObject {
         selected = p
         if remember { saved.remember(p) }
         map.setPin(p.coord)
+        map.setBottomMargin(200)
         map.fly(to: p.coord, zoom: p.kind == "area" ? 13.5 : 16, bottom: 220)
     }
 
@@ -123,6 +124,7 @@ final class AppModel: NSObject, ObservableObject {
         selected = nil
         origin = nil
         map.setPin(nil)
+        map.setBottomMargin(96)
     }
 
     // MARK: المسار
@@ -214,7 +216,7 @@ final class AppModel: NSObject, ObservableObject {
             let ahead = r.maneuvers.filter { $0.at > s.progress - 60 && $0.at < s.progress + 2500 }.prefix(4)
             map.setJunctions(Array(ahead))
         }
-        if let t = s.say, prefs.voice { speaker.say(t) }
+        if let t = s.say { trace("say: \(t)"); if prefs.voice { speaker.say(t) } }
         if s.arrived, !finished {
             finished = true
             simTimer?.invalidate(); simTimer = nil
@@ -238,14 +240,14 @@ final class AppModel: NSObject, ObservableObject {
         guard following else { return }
         var zoom = speed > 22 ? 15.7 : 16.4, pitch = 45.0
         if prefs.autoZoom, let s = snap, let n = s.nextSpoken, !n.branches.isEmpty, n.at - shown < junctionRange, n.at - shown > -30 {
-            zoom = n.at - shown < 140 ? 17.5 : 16.9
+            zoom = n.at - shown < 140 ? 17.2 : 16.7
             pitch = 20
         }
         cam.zoom += (zoom - cam.zoom) * 0.035
         cam.pitch += (pitch - cam.pitch) * 0.05
         cam.heading += Geo.turn(from: cam.heading, to: h) * 0.12
         if cam.heading < 0 { cam.heading += 360 } else if cam.heading >= 360 { cam.heading -= 360 }
-        map.follow(p, zoom: cam.zoom, pitch: cam.pitch, heading: cam.heading, top: view(height: 0.5), bottom: 130)
+        map.follow(p, zoom: cam.zoom, pitch: cam.pitch, heading: cam.heading, top: view(height: 0.6), bottom: 110)
     }
 
     private func view(height f: CGFloat) -> CGFloat { map.view.bounds.height * f }
@@ -271,6 +273,7 @@ final class AppModel: NSObject, ObservableObject {
             }.value
             rerouting = false
             guard phase == .navigating, let r else { return }
+            trace("reroute -> \(r.maneuvers.first { !$0.silent }?.text ?? "")")
             if prefs.voice { speaker.say("غيّرت لك الطريق") }
             begin(r)
         }
@@ -292,6 +295,14 @@ final class AppModel: NSObject, ObservableObject {
         deselect()
     }
 
+    private func trace(_ s: String) {
+        #if targetEnvironment(simulator)
+        let u = URL.documentsDirectory.appending(path: "nav.log")
+        let l = String(format: "%@ d=%.0f v=%.0f ", Date().ISO8601Format(), snap?.progress ?? 0, speed) + s + "\n"
+        if let h = try? FileHandle(forWritingTo: u) { h.seekToEndOfFile(); h.write(Data(l.utf8)); try? h.close() } else { try? l.write(to: u, atomically: true, encoding: .utf8) }
+        #endif
+    }
+
     // MARK: للفحص بالمحاكي فقط
 
     #if targetEnvironment(simulator)
@@ -303,8 +314,10 @@ final class AppModel: NSObject, ObservableObject {
         select(dest)
         if mode == "place" { return }
         origin = e["DARBAK_FROM"].flatMap { index.search($0, near: nil).first }
+        if mode == "drive" { while location.coord == nil { try? await Task.sleep(for: .milliseconds(100)) } }
         preview()
         while busy { try? await Task.sleep(for: .milliseconds(50)) }
+        if mode == "drive" { trace("start"); navigate(simulate: false); return }
         guard mode == "nav", let r = route else { return }
         navigate(simulate: true)
         simTimer?.invalidate()

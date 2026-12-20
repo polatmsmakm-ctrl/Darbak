@@ -44,6 +44,13 @@ struct RootView: View {
         .alert("تنبيه", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
             Button("تمام", role: .cancel) {}
         } message: { Text(model.message ?? "") }
+        #if targetEnvironment(simulator)
+        .task {
+            guard let s = ProcessInfo.processInfo.environment["DARBAK_SHEET"] else { return }
+            try? await Task.sleep(for: .seconds(6))
+            sheet = Sheet(rawValue: s)
+        }
+        #endif
         .onAppear { model.map.setDark(scheme == .dark) }
         .onChange(of: scheme) { _, s in model.map.setDark(s == .dark) }
         .onChange(of: prefs.lineWidth) { _, w in model.map.apply(lineWidth: w, branches: prefs.showBranches) }

@@ -84,15 +84,6 @@ def style(p):
     roads("road", None)
     roads("bridge", "bridge")
 
-    # المسار: التفرعات متقطعة، وخطنا نحيل فوقها
-    rnd = {"line-cap": "round", "line-join": "round"}
-    L.append(dict(id="traveled", type="line", source="traveled", layout=rnd, paint={"line-color": p["sub"], "line-width": 3, "line-opacity": .45}))
-    L.append(dict(id="branches", type="line", source="branches", minzoom=13.5, layout={"line-join": "round"},
-                  paint={"line-color": p["branch"], "line-width": 2.6, "line-dasharray": [2.2, 1.8]}))
-    L.append(dict(id="route-case", type="line", source="route", layout=rnd, paint={"line-color": p["routecase"], "line-width": 8}))
-    L.append(dict(id="route", type="line", source="route", layout=rnd, paint={"line-color": p["route"], "line-width": 5}))
-    L.append(dict(id="forks", type="circle", source="forks", minzoom=13, paint={"circle-color": p["dot"], "circle-radius": 4.5, "circle-stroke-color": p["route"], "circle-stroke-width": 2.5}))
-
     halo = {"text-halo-color": p["halo"], "text-halo-width": 1.6}
 
     def text(i, layer, size, flt, color="text", font="Noto Sans Regular", minzoom=0, maxzoom=24, layout=None, field=NAME):
@@ -103,6 +94,15 @@ def style(p):
     line = {"symbol-placement": "line", "symbol-spacing": 380, "text-rotation-alignment": "map", "text-pitch-alignment": "viewport"}
     text("label-street", "transportation_name", 11.5, ["in", ["get", "class"], ["literal", ["minor", "service", "tertiary"]]], "sub", minzoom=15, layout=line)
     text("label-road", "transportation_name", 12.5, ["in", ["get", "class"], ["literal", ["motorway", "trunk", "primary", "secondary"]]], "text", "Noto Sans Bold", 12, layout=line)
+    # المسار: التفرعات متقطعة، وخطنا نحيل فوقها
+    rnd = {"line-cap": "round", "line-join": "round"}
+    L.append(dict(id="traveled", type="line", source="traveled", layout=rnd, paint={"line-color": p["sub"], "line-width": 3, "line-opacity": .45}))
+    L.append(dict(id="branches", type="line", source="branches", minzoom=13.5, layout={"line-join": "round"},
+                  paint={"line-color": p["branch"], "line-width": 2.6, "line-dasharray": [2.2, 1.8]}))
+    L.append(dict(id="route-case", type="line", source="route", layout=rnd, paint={"line-color": p["routecase"], "line-width": 8}))
+    L.append(dict(id="route", type="line", source="route", layout=rnd, paint={"line-color": p["route"], "line-width": 5}))
+    L.append(dict(id="forks", type="circle", source="forks", minzoom=13, paint={"circle-color": p["dot"], "circle-radius": 4.5, "circle-stroke-color": p["route"], "circle-stroke-width": 2.5}))
+
     text("label-water", "water_name", 13, ["has", "name"], "watertext", "Noto Sans Italic")
     text("label-poi", "poi", 11, ["all", ["has", "name"], ["<=", ["coalesce", ["get", "rank"], 99], 25]], "sub", minzoom=16)
     text("label-block", "place", 12, ["in", ["get", "class"], ["literal", ["neighbourhood", "quarter", "hamlet", "isolated_dwelling"]]], "sub", minzoom=13.5)

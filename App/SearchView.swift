@@ -77,7 +77,12 @@ struct SearchView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("إلغاء") { dismiss() } } }
         }
         .environment(\.layoutDirection, .rightToLeft)
-        .onAppear { focused = true }
+        .onAppear {
+            focused = true
+            #if targetEnvironment(simulator)
+            query = ProcessInfo.processInfo.environment["DARBAK_QUERY"] ?? ""
+            #endif
+        }
         .task(id: query) {
             searched = false
             guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { results = []; return }

@@ -110,7 +110,11 @@ SIGNS = {"kuwait city": "مدينة الكويت", "city center": "وسط الم
          "kuwait international airport": "المطار", "jahra": "الجهراء", "al jahra": "الجهراء", "salmiya": "السالمية",
          "sulaibiya": "الصليبية", "ahmadi": "الأحمدي", "fahaheel": "الفحيحيل", "shuwaikh": "الشويخ", "hawalli": "حولي",
          "farwaniya": "الفروانية", "saudi arabia": "السعودية", "iraq": "العراق", "safat": "الصفاة", "subiya": "الصبية",
-         "salmi": "السالمي", "abdali": "العبدلي", "wafra": "الوفرة", "mina abdullah": "ميناء عبدالله", "doha": "الدوحة"}
+         "salmi": "السالمي", "abdali": "العبدلي", "wafra": "الوفرة", "mina abdullah": "ميناء عبدالله", "doha": "الدوحة",
+         "al qayrawan": "القيروان", "camping area": "منطقة المخيمات", "jaber al ahmed": "جابر الأحمد", "jaber al ahmed city": "جابر الأحمد",
+         "marine science center": "المركز العلمي", "messila": "المسيلة", "daher": "الظهر", "rabya": "الرابية",
+         "shuwaikh industrial area": "الشويخ الصناعية", "saad al abdullah city": "سعد العبدالله", "shaykh saad terminal": "مبنى الشيخ سعد",
+         "west doha chalet": "شاليهات غرب الدوحة"}
 
 
 def arabic_sign(dest, table):

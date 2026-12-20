@@ -21,3 +21,17 @@ shot 7-nav-fork2 18 DARBAK_DEMO=nav "DARBAK_FROM=$A" "DARBAK_TO=$B" DARBAK_AT=26
 xcrun simctl ui $ID appearance dark
 shot 8-dark 18 DARBAK_DEMO=nav "DARBAK_FROM=$A" "DARBAK_TO=$B" DARBAK_AT=2030
 rm -f "$OUT/warmup.jpg"; ls -l "$OUT"
+xcrun simctl ui $ID appearance light
+shot 9-search 16 DARBAK_DEMO=home DARBAK_SHEET=search "DARBAK_QUERY=الجابرية ق7 ش3"
+shot 10-settings 14 DARBAK_DEMO=home DARBAK_SHEET=settings
+shot 11-steps 18 DARBAK_DEMO=route "DARBAK_FROM=$A" "DARBAK_TO=$B" DARBAK_SHEET=steps
+# سواقة حقيقية بالـGPS: السايق يفوّت المخرج، ولازم التطبيق يغيّر الطريق
+xcrun simctl privacy $ID grant location $APP
+xcrun simctl location $ID set "$(head -1 tools/missed_exit.txt)"
+rm -f "$(xcrun simctl get_app_container $ID $APP data)/Documents/nav.log"
+shot 12-drive 14 DARBAK_DEMO=drive "DARBAK_TO=$B"
+xcrun simctl location $ID start --speed=24 --interval=1 - < tools/missed_exit.txt
+sleep 34; xcrun simctl io $ID screenshot --type=jpeg "$OUT/13-before-exit.jpg" > /dev/null 2>&1
+sleep 22; xcrun simctl io $ID screenshot --type=jpeg "$OUT/14-after-missed.jpg" > /dev/null 2>&1
+sleep 25
+cp "$(xcrun simctl get_app_container $ID $APP data)/Documents/nav.log" "$OUT/nav.log"; cat "$OUT/nav.log"
