@@ -43,6 +43,20 @@ shot 25-trip 75 DARBAK_DEMO=trip "DARBAK_FROM=$J" "DARBAK_STOP=جمعية الس
 cp "$(xcrun simctl get_app_container $ID $APP data)/Documents/nav.log" "$OUT/trip.log"; cat "$OUT/trip.log"
 shot 26-limits 16 DARBAK_DEMO=zoom "DARBAK_TO=29.2885, 48.0730" DARBAK_ZOOM=14.3
 shot 27-report 14 DARBAK_DEMO=home DARBAK_SHEET=report
+shot 30-radar-settings 14 DARBAK_DEMO=home DARBAK_SHEET=radar
+shot 31-stats 14 DARBAK_DEMO=stats DARBAK_SHEET=trips
+shot 32-hud 22 DARBAK_DEMO=nav "DARBAK_FROM=$A" "DARBAK_TO=$B" DARBAK_AT=2030 DARBAK_HUD=1
+shot 33-near-search 14 DARBAK_DEMO=home DARBAK_SHEET=search "DARBAK_QUERY=كاريبو"
+shot 34-english 14 DARBAK_DEMO=home DARBAK_SHEET=search "DARBAK_QUERY=starbucks salmiya"
+shot 35-names 16 DARBAK_DEMO=zoom "DARBAK_TO=29.3390, 48.0700" DARBAK_ZOOM=16.4
+# الجزيرة وشاشة القفل
+shot 36-nav 24 DARBAK_DEMO=trip "DARBAK_FROM=$A" "DARBAK_TO=$B"
+xcrun simctl launch $ID com.apple.Preferences > /dev/null; sleep 5
+xcrun simctl io $ID screenshot --type=jpeg "$OUT/37-island.jpg" > /dev/null 2>&1
+open -a Simulator; sleep 5
+osascript -e 'tell application "System Events" to tell process "Simulator" to click menu item "Lock" of menu "Device" of menu bar 1' 2>&1 || true
+sleep 4; xcrun simctl io $ID screenshot --type=jpeg "$OUT/38-lock.jpg" > /dev/null 2>&1
+osascript -e 'tell application "System Events" to tell process "Simulator" to click menu item "Home" of menu "Device" of menu bar 1' 2>&1 || true; sleep 3
 # وضع السواقة: بدون وجهة، ونمر على رادار وإحنا فوق الحد
 rm -f "$(xcrun simctl get_app_container $ID $APP data)/Documents/nav.log"
 xcrun simctl privacy $ID grant location $APP
@@ -50,7 +64,7 @@ xcrun simctl location $ID set "$(head -1 tools/radar_drive.txt)"
 shot 28-drive 12 DARBAK_DEMO=free
 xcrun simctl location $ID start --speed=36 --interval=1 - < tools/radar_drive.txt
 sleep 22; xcrun simctl io $ID screenshot --type=jpeg "$OUT/29-radar.jpg" > /dev/null 2>&1
-sleep 26; xcrun simctl location $ID clear
+for i in 1 2 3 4 5 6; do sleep 4; xcrun simctl io $ID screenshot --type=jpeg "$OUT/29-after-$i.jpg" > /dev/null 2>&1; done; xcrun simctl location $ID clear
 cp "$(xcrun simctl get_app_container $ID $APP data)/Documents/nav.log" "$OUT/free.log"; cat "$OUT/free.log"
 # سواقة حقيقية بالـGPS: السايق يفوّت المخرج، ولازم التطبيق يغيّر الطريق
 xcrun simctl privacy $ID grant location $APP

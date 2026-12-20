@@ -8,7 +8,7 @@ extension Color {
 }
 
 enum Sheet: String, Identifiable {
-    case search, origin, stop, settings, steps, home, work, saved, marks, satellite, traffic, along, report
+    case search, origin, stop, settings, steps, home, work, saved, marks, satellite, traffic, along, report, radar, trips
     var id: String { rawValue }
 }
 
@@ -18,6 +18,7 @@ struct RootView: View {
     @EnvironmentObject var saved: SavedPlaces
     @Environment(\.colorScheme) private var scheme
     @State private var sheet: Sheet?
+    @State private var radarKey = ""
 
     var body: some View {
         ZStack {
@@ -53,6 +54,8 @@ struct RootView: View {
             case .traffic: AppleMapView(center: model.selected?.coord ?? model.map.center, pin: model.selected, style: 1)
             case .along: AlongView()
             case .report: ReportView()
+            case .radar: NavigationStack { RadarSettings() }.environment(\.layoutDirection, .rightToLeft)
+            case .trips: NavigationStack { TripsView() }.environment(\.layoutDirection, .rightToLeft)
             }
         }
         .alert("تنبيه", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
@@ -65,15 +68,17 @@ struct RootView: View {
             sheet = Sheet(rawValue: s)
         }
         #endif
-        .onAppear { model.map.setDark(scheme == .dark) }
+        .onAppear { model.map.setDark(scheme == .dark); radarKey = prefs.radarKey }
         .onReceive(saved.objectWillChange) { _ in DispatchQueue.main.async { model.refreshSaved(); model.showHazards() } }
         .onChange(of: scheme) { _, s in model.map.setDark(s == .dark) }
         .onChange(of: prefs.lineWidth) { _, w in model.map.apply(lineWidth: w, branches: prefs.showBranches) }
         .onChange(of: prefs.showBranches) { _, b in model.map.apply(lineWidth: prefs.lineWidth, branches: b) }
-        .onChange(of: prefs.cameras) { _, _ in model.showHazards() }
-        .onChange(of: prefs.bumps) { _, _ in model.showHazards() }
-        .onChange(of: prefs.limitSigns) { _, _ in model.showHazards() }
-        .confirmationDialog(model.tappedHazard.map { $0.name + ($0.limit > 0 ? "، الحد \($0.limit)" : "") } ?? "", isPresented: Binding(get: { model.tappedHazard != nil }, set: { if !$0 { model.tappedHazard = nil } }), titleVisibility: .visible) {
+        .onReceive(prefs.objectWillChange.debounce(for: .milliseconds(150), scheduler: DispatchQueue.main)) { _ in
+            let k = prefs.radarKey
+            if k != radarKey { radarKey = k; model.radarSettingsChanged() }
+        }
+        .fullScreenCover(isPresented: $model.hud) { HudView().environmentObject(model) }
+        .confirmationDialog(model.tappedHazard.map { $0.name + ($0.limit > 0 ? "، الحد \($0.limit)" : "") + ($0.approx == true ? "، المكان تقريبي" : "") } ?? "", isPresented: Binding(get: { model.tappedHazard != nil }, set: { if !$0 { model.tappedHazard = nil } }), titleVisibility: .visible) {
             if let h = model.tappedHazard {
                 Button(model.isReport(h) ? "احذف بلاغي" : "مو موجود، اخفه", role: .destructive) { model.removeHazard(h) }
             }

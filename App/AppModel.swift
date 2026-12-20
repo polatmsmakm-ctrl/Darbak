@@ -5,6 +5,9 @@ import SwiftUI
 
 @MainActor
 final class AppModel: NSObject, ObservableObject {
+    /// واحد للجوال ولشاشة السيارة
+    static let shared = AppModel()
+
     enum Phase: Equatable { case browse, preview, navigating, driving }
 
     @Published private(set) var phase = Phase.browse
@@ -29,6 +32,7 @@ final class AppModel: NSObject, ObservableObject {
     @Published private(set) var toast: String?
     @Published var message: String?
     @Published var fastSim = false
+    @Published var hud = false
     @Published private(set) var category: String?
     @Published private(set) var categoryPlaces: [Place] = []
 
@@ -45,8 +49,17 @@ final class AppModel: NSObject, ObservableObject {
     private var overCount = 0
     private var lastOver = Date.distantPast
     @Published var tappedHazard: Hazard?
+    /// رادار مرينا عليه توّنا ونسأل عنه
+    @Published private(set) var asking: Hazard?
+    private var asked: Set<String> = []
+    /// متوسط السرعة على طريق فيه كاميرات من نقطة لنقطة
+    @Published private(set) var average: Int?
+    private var averageSpeed = AverageSpeed()
+    private var trip: Trip?
+    private var tripPoint: (d: Double, at: Date, hazard: String?)?
+    private let live = LiveDrive()
     /// طرق فيها كاميرات من نقطة إلى نقطة (إعلان الإدارة العامة للمرور، مارس 2025)
-    private let averageRoads: Set<String> = ["جسر الشيخ جابر الأحمد الصباح", "شارع التعاون", "طريق الفحيحيل السريع"]
+    private let averageRoads: Set<String> = ["جسر الشيخ جابر الأحمد الصباح", "شارع التعاون", "طريق الفحيحيل السريع", "طريق المقوع"]
     private var router: Router?
     private var navigator: Navigator?
     private var started = false
@@ -77,6 +90,7 @@ final class AppModel: NSObject, ObservableObject {
     func start() {
         guard !started else { return }
         started = true
+        LiveDrive.clean()
         map.onLongPress = { [weak self] c in self?.dropPin(c) }
         map.onTap = { [weak self] i in
             guard let self, self.phase == .browse else { return }
@@ -124,6 +138,25 @@ final class AppModel: NSObject, ObservableObject {
         #endif
     }
 
+    /// المستخدم غيّر إعدادات الرادار وهو يسوق: نطبقها فوراً
+    func radarSettingsChanged() {
+        showHazards()
+        if phase == .driving, let router {
+            driver = FreeDriver(router: router, hazards: allHazards, averageRoads: watchedRoads)
+            driver?.reach = prefs.reach
+        } else if phase == .navigating, let r = route, let old = navigator {
+            let n = Navigator(route: r, hazards: allHazards, graph: router?.graph, averageRoads: watchedRoads, after: old)
+            n.reach = prefs.reach
+            n.resume(old)
+            navigator = n
+        }
+        if phase == .navigating || phase == .driving {
+            if prefs.liveActivity { if !live.running { live.start(phase == .driving ? "" : selected?.name ?? "") } } else { live.stop() }
+        }
+    }
+
+    private var watchedRoads: Set<String> { prefs.radar && prefs.averageMeter ? averageRoads : [] }
+
     func showHazards() { map.setHazards(allHazards); map.showLimits(prefs.limitSigns) }
 
     func refreshSaved() {
@@ -132,7 +165,8 @@ final class AppModel: NSObject, ObservableObject {
 
     /// المسجلة بالخريطة (إلا اللي خفاها المستخدم) + بلاغاته
     private var allHazards: [Hazard] {
-        (hazards.filter { !saved.dismissed.contains($0.key) } + saved.reports).filter { $0.isCamera ? prefs.cameras : prefs.bumps }
+        guard prefs.radar else { return [] }
+        return (hazards + saved.imported + saved.reports).filter { !saved.dismissed.contains($0.key) && !prefs.offKinds.contains($0.kind.rawValue) && !$0.expired() }
     }
 
     func isReport(_ h: Hazard) -> Bool { saved.reports.contains { $0.key == h.key } }
@@ -142,16 +176,94 @@ final class AppModel: NSObject, ObservableObject {
         let driving = phase == .navigating || phase == .driving
         guard let p = c ?? (driving ? snap?.point : nil) ?? here else { message = "ما لقينا موقعك الحين."; return }
         let l: (value: Int, exact: Bool) = driving && c == nil ? (snap?.limit ?? (0, false)) : (0, false)
-        let isCam = kind == .camera || kind == .redlight
-        saved.reports.append(Hazard(coord: p, kind: kind, limit: isCam && l.exact ? l.value : 0, heading: driving && c == nil ? snap?.bearing : nil))
+        saved.dismissed.remove(String(format: "%.5f,%.5f", p.lat, p.lon))
+        saved.reports.append(Hazard(coord: p, kind: kind, limit: kind.isCamera && l.exact ? l.value : 0, heading: driving && c == nil ? snap?.bearing : nil, date: Date()))
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        flash("انحفظ، وبينبهك المرة الجاية")
+        flash(kind == .mobile ? "انحفظ 4 ساعات" : "انحفظ، وبينبهك المرة الجاية")
     }
 
     func undoReport() { if !saved.reports.isEmpty { saved.reports.removeLast() } }
 
     func removeHazard(_ h: Hazard) {
         if isReport(h) { saved.reports.removeAll { $0.key == h.key } } else { saved.dismissed.insert(h.key) }
+    }
+
+    /// جواب «للحين موجود؟»
+    func answer(_ still: Bool) {
+        guard let h = asking else { return }
+        asking = nil
+        if !still { removeHazard(h); flash("خفيناه عندك"); return }
+        if let i = saved.reports.firstIndex(where: { $0.key == h.key }) { saved.reports[i].date = Date() }
+        flash("شكراً، خليناه")
+    }
+
+    private func askAbout(_ s: NavSnapshot) {
+        // المعلنة بالتقريب ما نسأل عنها لأن نقطتها مو دقيقة
+        guard prefs.askStill, !simulating || askInSim, let h = s.passed, h.approx != true, asked.insert(h.key).inserted else { return }
+        asking = h
+        Task {
+            try? await Task.sleep(for: .seconds(12))
+            if asking?.key == h.key { asking = nil }
+        }
+    }
+    private var askInSim = false
+
+    // MARK: إحصائيات الرحلة
+
+    private func track(_ s: NavSnapshot, speed v: Double) {
+        guard !simulating || askInSim, trip != nil else { return }
+        let now = Date()
+        defer { tripPoint = (s.progress, now, s.passed?.key ?? tripPoint?.hazard) }
+        guard let p = tripPoint else { return }
+        let t = now.timeIntervalSince(p.at)
+        guard t > 0, t < 30 else { return }
+        trip!.meters += v * t
+        trip!.seconds += t
+        trip!.top = max(trip!.top, v * 3.6)
+        if s.limit.exact, v * 3.6 > Double(s.limit.value) + 3 { trip!.over += t }
+        if let k = s.passed?.key, k != p.hazard { trip!.cameras += 1 }
+    }
+
+    private func beginDrive(to name: String) {
+        trip = Trip(date: Date(), to: name)
+        tripPoint = nil
+        averageSpeed = AverageSpeed(); average = nil
+        asked = []; asking = nil
+        if prefs.liveActivity { live.start(name) }
+    }
+
+    private func endDrive() {
+        if prefs.tripStats, let t = trip, t.meters > 400 { saved.trips = [t] + saved.trips.prefix(199) }
+        trip = nil; average = nil; asking = nil
+        live.stop()
+    }
+
+    /// أقرب شي يستاهل ينعرض: رادار قبل كيلو، ومطب قبل 200 متر
+    var shownHazard: (distance: Double, hazard: Hazard)? {
+        guard let h = snap?.hazard, snap?.arrived != true, h.distance < (h.hazard.isCamera ? 900 * max(0.7, prefs.reach) : 200) else { return nil }
+        return h
+    }
+
+    private func updateLive(_ s: NavSnapshot) {
+        var x = DriveActivity.ContentState()
+        if phase == .navigating {
+            if s.arrived { x.symbol = "mappin.circle.fill"; x.title = "وصلت" }
+            else if let m = s.nextSpoken {
+                x.symbol = m.symbol; x.title = m.text; x.detail = m.detail; x.distance = Phrases.distance(s.distanceToSpoken)
+            }
+            x.left = Phrases.duration(remainingTime); x.eta = Self.clock(remainingTime)
+        } else { x.title = s.road.isEmpty ? "شارع بدون اسم" : s.road; x.detail = "سواقة حرة" }
+        if let h = shownHazard { x.hazard = h.hazard.name; x.hazardSymbol = h.hazard.kind.symbol; x.hazardDistance = Phrases.distance(h.distance); x.hazardIsCamera = h.hazard.isCamera }
+        x.limit = s.limit.value; x.limitExact = s.limit.exact; x.over = isOver
+        live.update(x)
+    }
+
+    static func clock(_ s: Double) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.amSymbol = "ص"; f.pmSymbol = "م"
+        f.dateFormat = "h:mm a"
+        return f.string(from: Date().addingTimeInterval(s))
     }
 
     private func moved(_ l: CLLocation) {
@@ -385,6 +497,7 @@ final class AppModel: NSObject, ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = true
         map.setBottomMargin(118)
         map.showUser(false)
+        beginDrive(to: selected?.name ?? "")
         begin()
         cam = (16.3, 40, r.bearing(at: 0))
         if simulate {
@@ -413,7 +526,7 @@ final class AppModel: NSObject, ObservableObject {
         guard let c = here else { recenter(); return }
         deselect()
         show(category: nil)
-        driver = FreeDriver(router: router, hazards: allHazards, averageRoads: averageRoads)
+        driver = FreeDriver(router: router, hazards: allHazards, averageRoads: watchedRoads)
         driveRoute = nil
         snap = nil
         following = true
@@ -424,6 +537,8 @@ final class AppModel: NSObject, ObservableObject {
         cam = (16, 40, location.last.map { max(0, $0.course) } ?? 0)
         map.fly(to: c, zoom: 16)
         trace("drive")
+        driver?.reach = prefs.reach
+        beginDrive(to: "")
         if let l = location.last { moved(l) }
         startLink()
     }
@@ -442,17 +557,18 @@ final class AppModel: NSObject, ObservableObject {
 
     /// تنبيه تعدي السرعة: بس إذا الحد مسجل فعلاً، ومرة كل 45 ثانية
     private func checkSpeed(_ s: NavSnapshot) {
-        guard prefs.speedMargin >= 0, s.limit.exact, speed * 3.6 > Double(s.limit.value + prefs.speedMargin) + 1 else { overCount = 0; return }
+        guard prefs.radar, prefs.speedMargin >= 0, s.limit.exact, speed * 3.6 > Double(s.limit.value + prefs.speedMargin) + 1 else { overCount = 0; return }
         overCount += 1
         guard overCount >= 3, s.say == nil, Date().timeIntervalSince(lastOver) > 45 else { return }
         lastOver = Date()
         trace("over \(Int(speed * 3.6)) limit \(s.limit.value)")
-        if prefs.voice { speaker.say("خفف السرعة، الحد \(s.limit.value)") }
+        speaker.alert(.over, tone: prefs.tones, vibrate: prefs.vibrate, then: prefs.voice ? "خفف السرعة، الحد \(s.limit.value)" : nil)
     }
 
     private func begin() {
         guard let r = route else { return }
-        navigator = Navigator(route: r, hazards: allHazards, graph: router?.graph, averageRoads: averageRoads)
+        navigator = Navigator(route: r, hazards: allHazards, graph: router?.graph, averageRoads: watchedRoads)
+        navigator?.reach = prefs.reach
         shown = 0; fromD = 0; toD = 0; fixTime = CACurrentMediaTime(); frame = 0
         map.setPin(destination?.coord)
         show(navigator!.advance(to: 0, speed: 0), speed: 0)
@@ -480,7 +596,15 @@ final class AppModel: NSObject, ObservableObject {
             map.setJunctions(Array(ahead))
         }
         if !simulating { checkSpeed(s) }
-        if let t = s.say { trace("say: \(t)"); if prefs.voice { speaker.say(t) } }
+        track(s, speed: v)
+        askAbout(s)
+        average = averageSpeed.update(road: s.road, watched: prefs.radar && prefs.averageMeter && averageRoads.contains(s.road) && !s.offRoute, speed: v)
+        updateLive(s)
+        if let t = s.say {
+            trace("say: \(t)\(s.alert.map { " [\($0.hazard.kind.rawValue)\($0.over ? " over" : "")]" } ?? "")")
+            if let a = s.alert { speaker.alert(a.over ? .over : (a.hazard.isCamera ? .camera : .bump), tone: prefs.tones, vibrate: prefs.vibrate, then: prefs.voice ? t : nil) }
+            else if prefs.voice { speaker.say(t) }
+        }
         if s.arrived, !finished {
             finished = true
             simTimer?.invalidate(); simTimer = nil
@@ -551,15 +675,13 @@ final class AppModel: NSObject, ObservableObject {
 
     /// نص مشاركة الرحلة مع الأهل أو الربع
     var shareText: String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.amSymbol = "ص"; f.pmSymbol = "م"
-        f.dateFormat = "h:mm a"
         let c = snap?.point ?? selected?.coord ?? Coord(29.37, 47.98)
-        return "أنا بالطريق إلى \(selected?.name ?? "")، وأوصل تقريباً \(f.string(from: Date().addingTimeInterval(remainingTime))).\nموقعي الحين: https://maps.apple.com/?ll=\(String(format: "%.5f,%.5f", c.lat, c.lon))"
+        return "أنا بالطريق إلى \(selected?.name ?? "")، وأوصل تقريباً \(Self.clock(remainingTime)).\nموقعي الحين: https://maps.apple.com/?ll=\(String(format: "%.5f,%.5f", c.lat, c.lon))"
     }
 
     func stop() {
+        hud = false
+        endDrive()
         link?.invalidate(); link = nil
         simTimer?.invalidate(); simTimer = nil
         speaker.stop()
@@ -591,7 +713,7 @@ final class AppModel: NSObject, ObservableObject {
     private func demo() async {
         let e = ProcessInfo.processInfo.environment
         guard let mode = e["DARBAK_DEMO"], let index else { return }
-        prefs.voice = false
+        prefs.voice = false; prefs.tones = false; askInSim = true
         func find(_ q: String) -> Place? { index.search(q, near: nil).first }
         if mode == "saved" {
             for (q, m) in [("ستاربكس السالمية", "coffee"), ("مجمع 360", "star"), ("جمعية السرة", Mark.heart), ("مستشفى جابر", "people"), ("الافنيوز", "flag"), ("سوق المباركية", Mark.heart)] {
@@ -604,6 +726,10 @@ final class AppModel: NSObject, ObservableObject {
             location.start()
             while location.coord == nil { try? await Task.sleep(for: .milliseconds(100)) }
             startDriving()
+            return
+        }
+        if mode == "stats" {
+            saved.trips = [Trip(date: Date(), to: "Starbucks", meters: 14_200, seconds: 1150, top: 118, over: 42, cameras: 2), Trip(date: Date() - 86_400, to: "", meters: 31_800, seconds: 2100, top: 124, over: 95, cameras: 4)]
             return
         }
         if mode == "zoom", let p = e["DARBAK_TO"].flatMap(PlaceIndex.parseCoordinate) { map.fly(to: p, zoom: Double(e["DARBAK_ZOOM"] ?? "15") ?? 15); return }
@@ -628,6 +754,7 @@ final class AppModel: NSObject, ObservableObject {
         show(navigator!.advance(to: simD, speed: 20), speed: 0)
         shown = simD; fromD = simD; toD = simD
         cam.heading = r.bearing(at: simD)
+        if e["DARBAK_HUD"] == "1" { try? await Task.sleep(for: .seconds(2)); hud = true }
     }
     #endif
 }

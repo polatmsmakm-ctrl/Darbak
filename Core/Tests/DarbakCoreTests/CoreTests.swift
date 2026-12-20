@@ -157,6 +157,40 @@ final class MiniTests: XCTestCase {
         XCTAssertTrue(ix.search("ستاربكس الجهراء", near: nil).isEmpty)
     }
 
+    func testImportFiles() {
+        let csv = Hazard.parse(file: "48.0730,29.2885,\"Radar 120\"\n29.30,47.95,مطب\nabc,def\n10.0,20.0,x\n47.99,29.31,Phone and belt")
+        XCTAssertEqual(csv.map(\.kind), [.camera, .bump, .phone])
+        XCTAssertEqual(csv[0].limit, 120)
+        XCTAssertEqual(csv[0].coord, Coord(29.2885, 48.0730))
+        let gpx = Hazard.parse(file: "<gpx><wpt lat=\"29.31\" lon=\"47.99\"><name>Speed 80</name></wpt><wpt lon='48.0' lat='29.3'><name>red light</name></wpt></gpx>")
+        XCTAssertEqual(gpx.map(\.kind), [.camera, .redlight])
+        XCTAssertEqual(gpx[0].limit, 80)
+    }
+
+    func testAverageAndExpiry() {
+        var a = AverageSpeed(), v: Int?, t = Date(timeIntervalSince1970: 0)
+        for i in 0..<60 { v = a.update(road: "جسر", watched: true, speed: i < 30 ? 40 : 20, now: t); t += 1 }
+        XCTAssertEqual(Double(v!), 108, accuracy: 4)
+        XCTAssertNil(a.update(road: "غيره", watched: false, speed: 20, now: t))
+        XCTAssertTrue(Hazard(coord: Coord(29, 48), kind: .mobile, date: Date() - 5 * 3600).expired())
+        XCTAssertFalse(Hazard(coord: Coord(29, 48), kind: .mobile, date: Date() - 3600).expired())
+        XCTAssertFalse(Hazard(coord: Coord(29, 48), kind: .camera, date: Date() - 900_000).expired())
+    }
+
+    func testNearSearchBothWays() {
+        let names = ["Subway", "Zara", "IKEA", "LuLu Hypermarket", "Popeyes", "Pizza Express", "Costa Coffee", "Chili's", "Burger King", "Krispy Kreme", "Shake Shack", "Cheesecake Factory", "Yelo! Pizza",
+                     "مشماش", "قصر الوليمة", "مطعم فريج صويلح", "كرك هاوس", "بيت الكباب", "Al Boom Steak", "Dunkin'", "Nando's", "Decathlon", "Second Cup", "Johnny Rockets"]
+        let ix = PlaceIndex(tsv: names.map { "\($0)\t\trestaurant\tالسالمية\t29.33\t48.07\t6" }.joined(separator: "\n") + "\n")
+        let cases = [("صب واي", "Subway"), ("صبواي", "Subway"), ("زارا", "Zara"), ("ايكيا", "IKEA"), ("لولو", "LuLu Hypermarket"), ("بوبايز", "Popeyes"), ("بيتزا اكسبرس", "Pizza Express"), ("كوستا", "Costa Coffee"),
+                     ("تشيليز", "Chili's"), ("شيليز", "Chili's"), ("برجر كنج", "Burger King"), ("برغر كينغ", "Burger King"), ("كرسبي كريم", "Krispy Kreme"), ("شيك شاك", "Shake Shack"), ("تشيز كيك فاكتوري", "Cheesecake Factory"),
+                     ("يلو بيتزا", "Yelo! Pizza"), ("mishmash", "مشماش"), ("karak house", "كرك هاوس"), ("bait al kabab", "بيت الكباب"), ("البوم ستيك", "Al Boom Steak"), ("دانكن", "Dunkin'"), ("ناندوز", "Nando's"),
+                     ("ديكاتلون", "Decathlon"), ("سكند كب", "Second Cup"), ("جوني روكيتس", "Johnny Rockets"), ("freej swaileh", "مطعم فريج صويلح"), ("burgar king", "Burger King"), ("شيزكيك", "Cheesecake Factory")]
+        var bad: [String] = []
+        for (q, n) in cases where ix.search(q, near: nil).first?.name != n { bad.append("\(q) -> \(ix.search(q, near: nil).first?.name ?? "لا شي")") }
+        XCTAssertEqual(bad, [])
+        for q in ["مستشفى", "طيران الجزيرة", "xyz"] { XCTAssertTrue(ix.search(q, near: nil).isEmpty, "\(q) -> \(ix.search(q, near: nil).map(\.name))") }
+    }
+
     func testArabicSearch() {
         let ix = PlaceIndex(tsv: "السالمية\tSalmiya\tarea\t\t29.33\t48.07\nمسجد الأميرة\t\tmosque\tالسالمية\t29.34\t48.06\n")
         XCTAssertEqual(ix.search("سالميه", near: nil).first?.name, "السالمية")

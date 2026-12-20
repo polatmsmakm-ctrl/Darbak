@@ -2,7 +2,7 @@ name: Build IPA
 on:
   push:
     branches: [main]
-    paths: ["App/**", "Core/**", "project.yml", ".github/workflows/build.yml"]
+    paths: ["App/**", "Widgets/**", "Shared/**", "Core/**", "project.yml", ".github/workflows/build.yml"]
   workflow_dispatch:
 permissions:
   contents: write
@@ -38,7 +38,7 @@ jobs:
       - name: Package IPA
         run: |
           mkdir Payload && cp -R build/Build/Products/Release-iphoneos/Darbak.app Payload/
-          zip -qry Darbak.ipa Payload && ls -l Darbak.ipa && ls Payload/Darbak.app Payload/Darbak.app/Frameworks
+          zip -qry Darbak.ipa Payload && ls -l Darbak.ipa && ls Payload/Darbak.app Payload/Darbak.app/Frameworks Payload/Darbak.app/PlugIns
       - uses: actions/upload-artifact@v4
         with:
           name: Darbak-ipa

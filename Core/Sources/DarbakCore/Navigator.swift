@@ -21,6 +21,10 @@ public struct NavSnapshot: Sendable {
     /// حد السرعة للشارع الحالي، والتقديري يكون exact = false
     public let limit: (value: Int, exact: Bool)
     public let road: String
+    /// رادار مرّ عليه السايق توّه، عشان نسأله: للحين موجود؟
+    public let passed: Hazard?
+    /// الشي اللي ننبه عليه بهاللحظة بالذات (للنغمة والاهتزاز)، ومعه هل السرعة فوق حده
+    public let alert: (hazard: Hazard, over: Bool)?
 }
 
 /// يتابع السيارة على المسار ويقرر متى يتكلم ومتى يعيد الحساب.
@@ -39,6 +43,8 @@ public final class Navigator {
     private var warned: Set<Hazard> = []
     private var calmUntil = -1.0
     private var lastAverage = ""
+    /// 0.7 قريب، 1 عادي، 1.5 بعيد
+    public var reach = 1.0
 
     /// free: سواقة بدون وجهة، فلا أوامر لف ولا وصول. after: الملاح السابق عشان ما نكرر التنبيه
     public init(route: Route, hazards: [Hazard] = [], graph: RoadGraph? = nil, averageRoads: Set<String> = [], free: Bool = false, after: Navigator? = nil) {
@@ -49,6 +55,11 @@ public final class Navigator {
         self.free = free
         warned = after?.warned ?? []
         lastAverage = after?.lastAverage ?? ""
+    }
+
+    /// يكمل من مكان الملاح السابق على نفس المسار
+    public func resume(_ o: Navigator) {
+        progress = o.progress; started = o.started; stage = o.stage; lastSaid = o.lastSaid; offCount = o.offCount
     }
 
     /// speed بالمتر/ثانية، heading سالب إذا غير معروف
@@ -107,27 +118,31 @@ public final class Navigator {
         let dk = k.map { ms[$0].at - progress } ?? 0
         let left = route.distance - progress
         let arrived = !free && left < 22
-        var say: String?
+        var say: String?, alert: (hazard: Hazard, over: Bool)?
         if !off, !free { say = announce(k, dk, after, speed, arrived) }
         let d = route.legs[route.leg(at: progress)]
-        let road = graph?.name(d) ?? "", limit = graph?.limit(d) ?? (0, false)
-        let hi = hazards.first { $0.at > progress - 4 && $0.at < progress + ($0.hazard.isCamera ? 1200 : 350) && !(free && $0.at - progress > 1200) }
-        if !off, say == nil { say = warn(speed) ?? average(road) }
+        let road = graph?.name(d) ?? "", limit: (value: Int, exact: Bool) = graph?.limit(d) ?? (0, false)
+        let hi = hazards.first { $0.at > progress - 4 && $0.at < progress + ($0.hazard.isCamera ? 1200 * max(1, reach) : 350) && !(free && $0.at - progress > 1200) }
+        if !off, say == nil {
+            if let w = warn(speed) { say = w.text; alert = (w.hazard, w.hazard.isCamera && (w.hazard.limit > 0 ? speed * 3.6 > Double(w.hazard.limit) + 3 : limit.exact && speed * 3.6 > Double(limit.value) + 3)) }
+            else { say = average(road) }
+        }
         return NavSnapshot(progress: progress, point: route.coord(at: progress), bearing: route.bearing(at: progress + 4),
                            next: i.map { ms[$0] }, distanceToNext: i.map { ms[$0].at - progress } ?? 0,
                            nextSpoken: k.map { ms[$0] }, distanceToSpoken: dk, after: after, remaining: left,
-                           remainingTime: route.remainingTime(from: progress), offRoute: off, arrived: arrived, say: say, hazard: hi.map { (max(0, $0.at - progress), $0.hazard) }, limit: limit, road: road)
+                           remainingTime: route.remainingTime(from: progress), offRoute: off, arrived: arrived, say: say, hazard: hi.map { (max(0, $0.at - progress), $0.hazard) }, limit: limit, road: road,
+                           passed: hazards.last { $0.at <= progress && $0.at > progress - 250 && $0.hazard.isCamera }?.hazard, alert: alert)
     }
 
-    private func warn(_ speed: Double) -> String? {
+    private func warn(_ speed: Double) -> (text: String, hazard: Hazard)? {
         for (at, h) in hazards where at > progress && !warned.contains(h) {
             let d = at - progress
             if h.isCamera {
-                guard d < max(300, speed * 18) else { continue }
+                guard d < max(300, speed * 18) * reach else { continue }
                 warned.insert(h)
                 let l = h.limit > 0 ? "، الحد \(h.limit)" : ""
                 let fast = h.limit > 0 && speed * 3.6 > Double(h.limit) + 3 ? "، خفف سرعتك" : ""
-                return "\(h.name) بعد \(Phrases.spokenDistance(d))\(l)\(fast)"
+                return (h.approx == true ? "انتبه، \(h.name) بهالمنطقة" : "\(h.name) بعد \(Phrases.spokenDistance(d))\(l)\(fast)", h)
             }
             guard d < max(55, speed * 6) else { continue }
             warned.insert(h)
@@ -135,7 +150,7 @@ public final class Navigator {
             defer { calmUntil = at + 120 }
             if speed < 5.5 || at < calmUntil { continue }
             let more = hazards.contains { $0.at > at && $0.at < at + 120 && $0.hazard.kind == h.kind }
-            return h.kind == .bump ? (more ? "مطبات قدامك" : "مطب قدامك") : "\(h.name) قدامك، انتبه"
+            return (h.kind == .bump ? (more ? "مطبات قدامك" : "مطب قدامك") : "\(h.name) قدامك، انتبه", h)
         }
         return nil
     }

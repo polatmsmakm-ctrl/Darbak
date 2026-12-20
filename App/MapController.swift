@@ -30,9 +30,15 @@ final class MapController: NSObject {
     private var category: String?
     private var original: NSPredicate?
 
-    override init() {
-        view = MLNMapView(frame: UIScreen.main.bounds, styleURL: Self.url(dark: false))
+    /// خريطة ثانية تكرر نفس الرسم (شاشة السيارة)
+    weak var mirror: MapController? { didSet { if let m = mirror { for (k, v) in shapes { m.set(k, v) }; m.apply(lineWidth: lineWidth, branches: branchesVisible) } } }
+    /// الجزء المكشوف من شاشة السيارة
+    var carInsets = UIEdgeInsets.zero
+
+    init(frame: CGRect = UIScreen.main.bounds, dark: Bool = false) {
+        view = MLNMapView(frame: frame, styleURL: Self.url(dark: dark))
         super.init()
+        self.dark = dark
         view.delegate = self
         view.minimumZoomLevel = 6.5
         view.maximumZoomLevel = 19
@@ -83,6 +89,7 @@ final class MapController: NSObject {
 
     private func set(_ id: String, _ shape: MLNShape) {
         shapes[id] = shape
+        mirror?.set(id, shape)
         guard ready, let s = view.style?.source(withIdentifier: id) as? MLNShapeSource else { return }
         s.shape = shape
     }
@@ -222,6 +229,11 @@ final class MapController: NSObject {
     func follow(_ c: Coord, zoom: Double, pitch: Double, heading: Double, top: CGFloat, bottom: CGFloat) {
         view.setCamera(camera(c, zoom: zoom, pitch: pitch, heading: heading), withDuration: 0, animationTimingFunction: nil,
                        edgePadding: UIEdgeInsets(top: top, left: 0, bottom: bottom, right: 0), completionHandler: nil)
+        if let m = mirror {
+            let h = m.view.bounds.height, e = m.carInsets
+            m.view.setCamera(m.camera(c, zoom: zoom - 0.6, pitch: pitch, heading: heading), withDuration: 0, animationTimingFunction: nil,
+                             edgePadding: UIEdgeInsets(top: max(e.top, h * 0.35), left: e.left, bottom: e.bottom, right: e.right), completionHandler: nil)
+        }
     }
 
     @objc private func longPress(_ g: UILongPressGestureRecognizer) {
@@ -259,7 +271,7 @@ final class MapController: NSObject {
     }
 
     private func hazardImage(_ k: Hazard.Kind) -> UIImage {
-        let cam = k == .camera || k == .redlight, w: CGFloat = cam ? 28 : 24
+        let cam = k.isCamera, w: CGFloat = cam ? 28 : 24
         return UIGraphicsImageRenderer(size: CGSize(width: w, height: w)).image { _ in
             let box = CGRect(x: 1.5, y: 1.5, width: w - 3, height: w - 3)
             let p: UIBezierPath, color: UIColor, ink: UIColor
@@ -373,10 +385,14 @@ extension Hazard {
 }
 
 extension Hazard.Kind {
+    var isCamera: Bool { [.camera, .phone, .redlight, .mobile].contains(self) }
+
     var symbol: String {
         switch self {
         case .camera: return "camera.fill"
+        case .phone: return "iphone.gen3"
         case .redlight: return "light.beacon.max.fill"
+        case .mobile: return "car.side.fill"
         case .bump: return "water.waves"
         case .hole: return "circle.dashed"
         case .danger: return "exclamationmark"

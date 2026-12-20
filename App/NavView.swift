@@ -39,7 +39,9 @@ struct NavOverlay: View {
             if let s = model.snap {
                 if s.arrived { arrived } else { banner(s) }
             }
-            if let h = model.snap?.hazard, h.distance < (h.hazard.isCamera ? 900 : 200), model.snap?.arrived != true { HazardBar(distance: h.distance, hazard: h.hazard) }
+            if let h = model.shownHazard { HazardBar(distance: h.distance, hazard: h.hazard) }
+            StillThere()
+            AverageBar()
             Spacer()
             HStack(alignment: .bottom) {
                 if !model.following {
@@ -51,13 +53,14 @@ struct NavOverlay: View {
                 Spacer()
                 VStack(spacing: 10) {
                     if model.snap?.arrived != true {
-                        RoundButton(icon: "exclamationmark.bubble.fill", label: "بلّغ عن رادار أو مطب", tint: .red) { sheet = .report }
+                        if prefs.radar, prefs.reportButton { RoundButton(icon: "exclamationmark.bubble.fill", label: "بلّغ عن رادار أو مطب", tint: .red) { sheet = .report } }
                         RoundButton(icon: "fuelpump", label: "أماكن على الطريق") { sheet = .along }
                         ShareLink(item: model.shareText) {
                             Image(systemName: "square.and.arrow.up").font(.system(size: 18, weight: .semibold)).foregroundStyle(Color.primary).frame(width: 48, height: 48).background(.regularMaterial, in: Circle())
                         }
                         .accessibilityLabel("شارك الرحلة")
                     }
+                    if prefs.hudButton { RoundButton(icon: "car.windshield.front", label: "عرض على الزجاج") { model.hud = true } }
                     if model.simulating {
                         RoundButton(icon: model.fastSim ? "forward.fill" : "forward", label: "تسريع التجربة", tint: model.fastSim ? .route : .primary) { model.fastSim.toggle() }
                     }
@@ -160,7 +163,7 @@ struct NavOverlay: View {
                 Divider().frame(height: 38)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(Phrases.duration(model.remainingTime)).font(.title3.weight(.bold))
-                    Text("\(Phrases.distance(model.remaining)) · \(eta(model.remainingTime))").font(.subheadline).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                    Text("\(Phrases.distance(model.remaining)) · \(AppModel.clock(model.remainingTime))").font(.subheadline).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
             Spacer()
@@ -169,14 +172,6 @@ struct NavOverlay: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
-    }
-
-    private func eta(_ s: Double) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.amSymbol = "ص"; f.pmSymbol = "م"
-        f.dateFormat = "h:mm a"
-        return f.string(from: Date().addingTimeInterval(s))
     }
 }
 

@@ -18,10 +18,12 @@ public struct Place: Identifiable, Hashable, Codable, Sendable {
 
 public final class PlaceIndex: @unchecked Sendable {
     public let places: [Place]
-    private let keys: [[[UInt8]]]   // كلمات الاسم
-    private let sounds: [[[UInt8]]] // هيكل نطق الاسم، يربط "ستاربكس" بـ Starbucks
+    // كل كلمة مخزنة مرة وحدة، والمكان يحتفظ بأرقام كلماته
+    private let vocab: [[UInt8]], vocabSound: [[UInt8]], vocabVoice: [[UInt8]], vocabArabic: [Bool]
+    private let keys: [[Int32]]     // كلمات الاسم (بكل لغاته)
+    private let extra: [[Int32]]    // المنطقة والتصنيف
     private let weight: [Double]
-    private let extra: [[[UInt8]]]  // المنطقة والإنجليزي والتصنيف
+    private let nameCount: [Int]    // كم كلمة بالاسم الظاهر
 
     public static let kindNames: [String: String] = [
         "area": "منطقة", "block": "قطعة", "street": "شارع", "mosque": "مسجد", "fuel": "محطة بنزين", "hospital": "مستشفى",
@@ -32,19 +34,35 @@ public final class PlaceIndex: @unchecked Sendable {
     ]
 
     public init(tsv: String) {
-        var p: [Place] = [], k: [[[UInt8]]] = [], x: [[[UInt8]]] = [], s: [[[UInt8]]] = [], wt: [Double] = []
+        var p: [Place] = [], k: [[Int32]] = [], x: [[Int32]] = [], wt: [Double] = [], nc: [Int] = []
+        var ids: [[UInt8]: Int32] = [:], list: [[UInt8]] = [], known: [String: [Int32]] = [:]
+        func number(_ s: String) -> [Int32] {
+            if let k = known[s] { return k }
+            let r = Self.words(s).map { w -> Int32 in
+                if let i = ids[w] { return i }
+                let i = Int32(list.count)
+                ids[w] = i; list.append(w)
+                return i
+            }
+            known[s] = r
+            return r
+        }
         for line in tsv.split(separator: "\n") {
             let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
             guard f.count >= 6, let la = Double(f[4]), let lo = Double(f[5]) else { continue }
             p.append(Place(name: f[0], english: f[1], kind: f[2], area: f[3], coord: Coord(la, lo),
                            phone: f.count > 7 && !f[7].isEmpty ? f[7] : nil, link: f.count > 8 && !f[8].isEmpty ? f[8] : nil, hours: f.count > 9 && !f[9].isEmpty ? f[9] : nil))
-            let w = Self.words(f[0]) + Self.words(f[1])
-            k.append(w)
-            s.append(w.map(Self.sound))
+            let shown = number(f[0])
+            nc.append(shown.count)
+            k.append(shown + number(f[1]))
+            x.append(number(f[3]) + number(Self.kindNames[f[2]] ?? ""))
             wt.append(f.count > 6 ? Double(f[6]) ?? 5 : 5)
-            x.append(Self.words(f[3]) + Self.words(Self.kindNames[f[2]] ?? ""))
         }
-        places = p; keys = k; extra = x; sounds = s; weight = wt
+        places = p; keys = k; extra = x; weight = wt; nameCount = nc
+        vocab = list
+        vocabSound = list.map(Self.sound)
+        vocabVoice = list.map(Self.voice)
+        vocabArabic = list.map(Self.isArabic)
     }
 
     /// توحيد الكتابة العربية: الهمزات والتاء المربوطة والتشكيل و"ال" التعريف
@@ -96,7 +114,7 @@ public final class PlaceIndex: @unchecked Sendable {
             switch c {
             case "ب", "پ", "b": put("b")
             case "p": if n == "h" { put("f"); i += 1 } else { put("b") }
-            case "ت": if n == "ش" { put("$"); i += 1 } else { put("t") }
+            case "ت": if n == "ش" { put("$"); i += 1 } else if n == "ز" { put("s"); i += 1 } else { put("t") }
             case "ط", "t": put("t")
             case "ج", "غ", "گ", "g", "j": put("j")
             case "ك", "ق", "q": put("k")
@@ -121,6 +139,85 @@ public final class PlaceIndex: @unchecked Sendable {
         return out
     }
 
+    /// النطق كامل: الساكنة مثل sound، والمتحركة a / w / y. "صب واي" و"subway" يطلعون قريبين جداً
+    static func voice(_ word: [UInt8]) -> [UInt8] {
+        let u = Array(String(decoding: word, as: UTF8.self).unicodeScalars)
+        var out: [UInt8] = [], i = 0
+        func put(_ c: Character) { let b = c.asciiValue!; if out.last != b { out.append(b) } }
+        while i < u.count {
+            let c = u[i], n: Unicode.Scalar = i + 1 < u.count ? u[i + 1] : " "
+            switch c {
+            case "ا", "ع", "a", "e": if c == "e", n == "e" { put("y"); i += 1 } else if c == "e", i == u.count - 1, i > 1 { break } else { put("a") }
+            case "و", "w", "u": put("w")
+            case "o": if n == "o" { i += 1 }; put("w")
+            case "ي", "y", "i": put("y")
+            case "ه", "ح", "h": break
+            default:
+                // نفس تحويل الساكنة، حرف أو حرفين
+                let two: Set<String> = ["ch", "sh", "kh", "ph", "تش", "تز"]
+                let pair = String(String.UnicodeScalarView([c, n]))
+                let take = two.contains(pair) ? 2 : (c == "c" && (n == "e" || n == "i" || n == "y") ? 2 : 1)
+                let part = take == 2 ? pair : String(c)
+                let s = sound(Array(part.utf8))
+                for b in s where out.last != b { out.append(b) }
+                if take == 2, two.contains(pair) { i += 1 }
+            }
+            i += 1
+        }
+        return out
+    }
+
+    private static func isVowel(_ c: UInt8) -> Bool { c == 97 || c == 119 || c == 121 }
+
+    private static let swap: [Float] = {
+        var t = [Float](repeating: 1.1, count: 128 * 128)
+        let vowels = [97, 119, 121]
+        for a in 0..<128 { for b in 0..<128 {
+            if a == b { t[a * 128 + b] = 0 }
+            else if vowels.contains(a), vowels.contains(b) { t[a * 128 + b] = 0.2 }
+            else if vowels.contains(a) || vowels.contains(b) { t[a * 128 + b] = 1.2 }
+        } }
+        for (m, n) in [("k", "j"), ("b", "f"), ("t", "d"), ("s", "$"), ("x", "k"), ("s", "t")] as [(Character, Character)] {
+            let x = Int(m.asciiValue!), y = Int(n.asciiValue!)
+            t[x * 128 + y] = 0.6; t[y * 128 + x] = 0.6
+        }
+        return t
+    }()
+
+    /// كم يختلف النطقين: الحرف المتحرك الناقص رخيص، والساكن المختلف غالي
+    static func distance(_ a: [UInt8], _ b: [UInt8], limit: Double) -> Double {
+        let n = a.count, m = b.count
+        if n == 0 || m == 0 || m > 30 || n > 30 { return .infinity }
+        let lim = Float(limit)
+        let r: Float = swap.withUnsafeBufferPointer { t in
+            withUnsafeTemporaryAllocation(of: Float.self, capacity: m + 1) { row in
+                row[0] = 0
+                for j in 1...m { row[j] = row[j - 1] + (isVowel(b[j - 1]) ? 0.25 : 1) }
+                for i in 1...n {
+                    var diag = row[0], low = Float.infinity
+                    let x = a[i - 1], del: Float = isVowel(x) ? 0.25 : 1
+                    row[0] += del
+                    for j in 1...m {
+                        let y = b[j - 1]
+                        let v = min(diag + t[Int(x & 127) * 128 + Int(y & 127)], min(row[j] + del, row[j - 1] + (isVowel(y) ? 0.25 : 1)))
+                        diag = row[j]
+                        row[j] = v
+                        if v < low { low = v }
+                    }
+                    if low > lim { return .infinity }
+                }
+                return row[m]
+            }
+        }
+        return Double(r)
+    }
+
+    /// أقصى اختلاف نقبله حسب طول الكلمة
+    private static func tolerance(_ v: [UInt8]) -> Double {
+        let c = v.filter { !isVowel($0) }.count
+        return c >= 5 ? 1.4 : (c == 4 ? 1.1 : (c == 3 ? 0.8 : (v.count >= 4 ? 0.55 : (v.count == 3 ? 0.3 : (v.count == 2 && c == 1 ? 0.26 : 0)))))
+    }
+
     private static func isArabic(_ w: [UInt8]) -> Bool { (w.first ?? 0) >= 0xD8 }
 
     public static func parseCoordinate(_ s: String) -> Coord? {
@@ -133,6 +230,11 @@ public final class PlaceIndex: @unchecked Sendable {
         if let c = Self.parseCoordinate(q) { return [Place(name: "إحداثيات", kind: "pin", coord: c)] }
         var qs = Self.words(Self.expandAddress(q))
         guard !qs.isEmpty else { return [] }
+        if qs.count > 1 {
+            let filler = Set(["al", "el", "the", "ال", "in", "في"].map { Array($0.utf8) })
+            let kept = qs.filter { !filler.contains($0) }
+            if !kept.isEmpty { qs = kept }
+        }
         // "قطعة 7" و"شارع 3" لازم الرقم يلزق بكلمته
         var pairs: [([UInt8], [UInt8])] = []
         var i = 0
@@ -154,38 +256,78 @@ public final class PlaceIndex: @unchecked Sendable {
     private static let unitWords: Set<[UInt8]> = Set(["قطعه", "شارع", "جاده"].map { Array($0.utf8) })
 
     private func match(_ qs: [[UInt8]], _ pairs: [([UInt8], [UInt8])], _ near: Coord?, _ limit: Int) -> [Place] {
-        func adjacent(_ w: [[UInt8]], _ p: ([UInt8], [UInt8])) -> Bool {
-            guard w.count > 1 else { return false }
-            return (1..<w.count).contains { w[$0 - 1] == p.0 && w[$0].starts(with: p.1) && (w[$0].count == p.1.count || w[$0][p.1.count] > 57) }
-        }
-        var hits: [(Double, Int)] = []
-        let qSounds = qs.map(Self.sound)
-        for i in places.indices {
-            var score = 0.0, ok = true
-            for p in pairs {
-                if adjacent(keys[i], p) { score += 14 } else if adjacent(extra[i], p) { score += 6 } else { ok = false; break }
-            }
-            guard ok else { continue }
-            for (qi, w) in qs.enumerated() {
-                var best = 0.0
-                for (j, k) in keys[i].enumerated() where k.count >= w.count && k.starts(with: w) {
-                    best = max(best, (k.count == w.count ? 10 : 6) + (j == 0 ? 2 : 0))
+        let n = vocab.count
+        /// درجة كل كلمة بالقاموس مقابل كلمة البحث: (بالاسم، بالمنطقة)
+        func grade(_ q: [UInt8]) -> (name: [Float], area: [Float]) {
+            var name = [Float](repeating: 0, count: n), area = name
+            let sq = Self.sound(q), vq = Self.voice(q), ar = Self.isArabic(q)
+            let tol = qs.count == 1 && vq.count < 3 ? 0 : Self.tolerance(vq)
+            for i in 0..<n {
+                let w = vocab[i]
+                if w.count >= q.count, w.starts(with: q) {
+                    let full = w.count == q.count
+                    name[i] = full ? 10 : 6
+                    area[i] = full ? 4 : 2
+                    continue
                 }
-                if best == 0 {
-                    for k in extra[i] where k.count >= w.count && k.starts(with: w) { best = max(best, k.count == w.count ? 4 : 2) }
-                }
-                if best == 0, qSounds[qi].count >= 3 {
-                    // نفس النطق بلغة ثانية
-                    let a = Self.isArabic(w), q = qSounds[qi]
-                    for (j, k) in keys[i].enumerated() where Self.isArabic(k) != a && sounds[i][j].starts(with: q) && sounds[i][j].count - q.count <= 1 {
-                        best = max(best, sounds[i][j].count == q.count ? 7 : 4)
+                let v = vocabVoice[i]
+                if tol > 0, !v.isEmpty, abs(v.count - vq.count) <= 4 {
+                    let d = Self.distance(vq, v, limit: tol)
+                    if d <= tol {
+                        name[i] = Float((vocabArabic[i] != ar ? 8 : 6) - d * 3)
+                        area[i] = Float(3 - d)
+                        continue
                     }
                 }
-                if best == 0 { ok = false; break }
-                score += best
+                if sq.count >= 3, vocabSound[i].count > sq.count, vocabSound[i].starts(with: sq) { name[i] = 3; area[i] = 1 }
+            }
+            return (name, area)
+        }
+        let grades = qs.map(grade)
+        let unitIx = pairs.map { p in (vocab.firstIndex(of: p.0).map(Int32.init) ?? -1, vocab.indices.map { vocab[$0].starts(with: p.1) && (vocab[$0].count == p.1.count || vocab[$0][p.1.count] > 57) }) }
+        func adjacent(_ w: [Int32], _ u: (Int32, [Bool])) -> Bool {
+            guard w.count > 1 else { return false }
+            for i in 1..<w.count where w[i - 1] == u.0 && u.1[Int(w[i])] { return true }
+            return false
+        }
+        // "صب واي" مقابل Subway، و"صبواي" مقابل "صب واي": نقارن الكلام ملصوق
+        let glued = qs.isEmpty || qs.count > 3 ? [] : Self.voice(Array(qs.joined())), gluedTol = Self.tolerance(glued) * 0.7
+        let useGlue = glued.count >= 4 && gluedTol > 0 && pairs.isEmpty
+        var single = [Float](repeating: .infinity, count: useGlue && qs.count > 1 ? n : 0)
+        for i in single.indices where abs(vocabVoice[i].count - glued.count) <= 3 { single[i] = Float(Self.distance(glued, vocabVoice[i], limit: gluedTol)) }
+        let first = glued.first { !Self.isVowel($0) } ?? 0
+
+        var hits: [(Double, Int)] = []
+        for i in places.indices {
+            var score = 0.0, ok = true
+            let k = keys[i], x = extra[i]
+            for u in unitIx {
+                if adjacent(k, u) { score += 14 } else if adjacent(x, u) { score += 6 } else { ok = false; break }
             }
             guard ok else { continue }
-            score -= min(2, Double(max(0, keys[i].count - qs.count - pairs.count * 2)) * 0.5)
+            for g in grades {
+                var best: Float = 0
+                for (j, w) in k.enumerated() { let v = g.name[Int(w)]; if v > 0 { best = max(best, v + (j == 0 ? 2 : 0)) } }
+                if best == 0 { for w in x { best = max(best, g.area[Int(w)]) } }
+                if best == 0 { ok = false; break }
+                score += Double(best)
+            }
+            if !ok {
+                guard useGlue else { continue }
+                var best = Double.infinity
+                if qs.count > 1 { for w in k { best = min(best, Double(single[Int(w)])) } }
+                if best > gluedTol, k.count > 1 {
+                    for j in 1..<k.count {
+                        let a = vocabVoice[Int(k[j - 1])], b = vocabVoice[Int(k[j])]
+                        guard abs(a.count + b.count - glued.count) <= 3, a.first(where: { !Self.isVowel($0) }) == first else { continue }
+                        best = min(best, Self.distance(glued, a + b, limit: gluedTol))
+                    }
+                }
+                guard best <= gluedTol else { continue }
+                score = 8 - best * 3
+            }
+            let spare = nameCount[i] - qs.count - pairs.count * 2
+            score += spare <= 0 ? 1 : -min(2, Double(spare) * 0.5)
             score += weight[i] * 0.2
             switch places[i].kind {
             case "coop": score += 1
@@ -195,7 +337,7 @@ public final class PlaceIndex: @unchecked Sendable {
             case "street": score -= 1
             default: break
             }
-            if let n = near { score -= min(5, Geo.distance(n, places[i].coord) / 6000) }
+            if let n = near { score -= min(["mall", "hospital", "airport", "university", "area"].contains(places[i].kind) ? 1.5 : 5, Geo.distance(n, places[i].coord) / 6000) }
             hits.append((score, i))
         }
         return hits.sorted { $0.0 > $1.0 }.prefix(limit).map { places[$0.1] }

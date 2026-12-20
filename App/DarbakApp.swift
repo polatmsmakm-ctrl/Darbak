@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct DarbakApp: App {
-    @StateObject private var model = AppModel()
+    @StateObject private var model = AppModel.shared
 
     var body: some Scene {
         WindowGroup {

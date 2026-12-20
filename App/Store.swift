@@ -10,8 +10,22 @@ final class Prefs: ObservableObject {
     @Published var voice: Bool { didSet { d.set(voice, forKey: "voice") } }
     @Published var junctionCard: Bool { didSet { d.set(junctionCard, forKey: "junctionCard") } }
     @Published var autoZoom: Bool { didSet { d.set(autoZoom, forKey: "autoZoom") } }
-    @Published var cameras: Bool { didSet { d.set(cameras, forKey: "cameras") } }
-    @Published var bumps: Bool { didSet { d.set(bumps, forKey: "bumps") } }
+    /// أنواع الرادارات والمطبات المطفية
+    @Published var offKinds: Set<String> { didSet { d.set(Array(offKinds), forKey: "offKinds") } }
+    /// مسافة التنبيه: 0 قريب، 1 عادي، 2 بعيد
+    @Published var alertRange: Int { didSet { d.set(alertRange, forKey: "alertRange") } }
+    @Published var tones: Bool { didSet { d.set(tones, forKey: "tones") } }
+    @Published var vibrate: Bool { didSet { d.set(vibrate, forKey: "vibrate") } }
+    /// الزر الرئيسي: يطفي كل التنبيهات مرة وحدة
+    @Published var radar: Bool { didSet { d.set(radar, forKey: "radar") } }
+    @Published var averageMeter: Bool { didSet { d.set(averageMeter, forKey: "averageMeter") } }
+    @Published var tripStats: Bool { didSet { d.set(tripStats, forKey: "tripStats") } }
+    @Published var hudButton: Bool { didSet { d.set(hudButton, forKey: "hudButton") } }
+    @Published var reportButton: Bool { didSet { d.set(reportButton, forKey: "reportButton") } }
+    /// يسأل بعد كل رادار: للحين موجود؟
+    @Published var askStill: Bool { didSet { d.set(askStill, forKey: "askStill") } }
+    /// التنبيه على شاشة القفل والجزيرة وكاربلاي
+    @Published var liveActivity: Bool { didSet { d.set(liveActivity, forKey: "liveActivity") } }
     @Published var limitSigns: Bool { didSet { d.set(limitSigns, forKey: "limitSigns") } }
     /// ينبه إذا زدت عن الحد بهالمقدار، -1 = مطفي
     @Published var speedMargin: Int { didSet { d.set(speedMargin, forKey: "speedMargin") } }
@@ -22,20 +36,39 @@ final class Prefs: ObservableObject {
     @Published var theme: Int { didSet { d.set(theme, forKey: "theme") } }
 
     init() {
-        d.register(defaults: ["lineWidth": 5.0, "showBranches": true, "voice": true, "junctionCard": true, "autoZoom": true, "cameras": true, "bumps": true, "limitSigns": true, "speedMargin": 10, "theme": 0])
+        d.register(defaults: ["lineWidth": 5.0, "showBranches": true, "voice": true, "junctionCard": true, "autoZoom": true, "alertRange": 1, "radar": true, "averageMeter": true, "tripStats": true, "hudButton": true, "reportButton": true, "tones": true, "vibrate": true, "askStill": true, "liveActivity": true, "limitSigns": true, "speedMargin": 10, "theme": 0])
         lineWidth = d.double(forKey: "lineWidth")
         showBranches = d.bool(forKey: "showBranches")
         voice = d.bool(forKey: "voice")
         junctionCard = d.bool(forKey: "junctionCard")
         autoZoom = d.bool(forKey: "autoZoom")
-        bumps = d.bool(forKey: "bumps")
+        alertRange = d.integer(forKey: "alertRange")
+        tones = d.bool(forKey: "tones")
+        vibrate = d.bool(forKey: "vibrate")
+        radar = d.bool(forKey: "radar")
+        averageMeter = d.bool(forKey: "averageMeter")
+        tripStats = d.bool(forKey: "tripStats")
+        hudButton = d.bool(forKey: "hudButton")
+        reportButton = d.bool(forKey: "reportButton")
+        askStill = d.bool(forKey: "askStill")
+        liveActivity = d.bool(forKey: "liveActivity")
+        // من النسخة 1.1: كان فيه زرين بس، للرادارات وللمطبات
+        var off = Set(d.stringArray(forKey: "offKinds") ?? [])
+        if d.object(forKey: "offKinds") == nil {
+            if d.object(forKey: "cameras") as? Bool == false { off.formUnion(["camera", "phone", "redlight", "mobile"]) }
+            if d.object(forKey: "bumps") as? Bool == false { off.formUnion(["bump", "hole", "danger"]) }
+        }
+        offKinds = off
         limitSigns = d.bool(forKey: "limitSigns")
         speedMargin = d.integer(forKey: "speedMargin")
-        cameras = d.bool(forKey: "cameras")
         avoidHighways = d.bool(forKey: "avoidHighways")
         preferEasy = d.bool(forKey: "preferEasy")
         theme = d.integer(forKey: "theme")
     }
+
+    /// يتغير إذا تغير أي إعداد يأثر على الرادارات
+    var radarKey: String { "\(radar) \(offKinds.sorted()) \(alertRange) \(averageMeter) \(limitSigns) \(liveActivity)" }
+    var reach: Double { [0.65, 1, 1.6][min(2, max(0, alertRange))] }
 
     var scheme: ColorScheme? { theme == 1 ? .light : (theme == 2 ? .dark : nil) }
 }

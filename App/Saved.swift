@@ -38,6 +38,17 @@ struct SavedItem: Codable, Identifiable, Hashable {
     var date = Date()
 }
 
+/// رحلة سابقة للإحصائيات
+struct Trip: Codable, Identifiable {
+    var id = UUID()
+    var date: Date, to: String
+    var meters = 0.0, seconds = 0.0, top = 0.0
+    /// ثواني فوق الحد المسجل
+    var over = 0.0
+    var cameras = 0
+    var average: Double { seconds > 0 ? meters / seconds * 3.6 : 0 }
+}
+
 struct ParkedCar: Codable { var coord: Coord; var date: Date; var area: String }
 
 /// الأماكن المحفوظة والبيت والدوام وآخر البحث
@@ -53,6 +64,9 @@ final class SavedPlaces: ObservableObject {
     @Published var reports: [Hazard] { didSet { save(reports, "reports") } }
     /// رادارات من الخريطة قال المستخدم إنها مو موجودة
     @Published var dismissed: Set<String> { didSet { save(Array(dismissed), "dismissed") } }
+    /// رادارات من ملف جابه المستخدم
+    @Published var imported: [Hazard] { didSet { save(imported, "imported") } }
+    @Published var trips: [Trip] { didSet { save(trips, "trips") } }
     /// علامات مخفية عن الخريطة
     @Published var hidden: Set<String> { didSet { save(Array(hidden), "hidden") } }
 
@@ -60,7 +74,9 @@ final class SavedPlaces: ObservableObject {
         home = Self.load("home"); work = Self.load("work"); car = Self.load("car")
         recents = Self.load("recents") ?? []
         marks = Self.load("marks") ?? Mark.defaults
-        reports = Self.load("reports") ?? []
+        reports = (Self.load("reports") ?? [Hazard]()).filter { !$0.expired() }
+        imported = Self.load("imported") ?? []
+        trips = Self.load("trips") ?? []
         dismissed = Set(Self.load("dismissed") ?? [String]())
         hidden = Set(Self.load("hidden") ?? [String]())
         if let saved: [SavedItem] = Self.load("items") { items = saved }
@@ -123,6 +139,18 @@ final class SavedPlaces: ObservableObject {
         guard let d = try? JSONEncoder().encode(Bundle(marks: marks.filter { used.contains($0.id) }, items: list, reports: reports)) else { return nil }
         try? d.write(to: u)
         return u
+    }
+
+    /// ملف رادارات CSV أو GPX. يرجع كم رادار جديد داخل الكويت، nil = ما قدرنا نقراه
+    func importHazards(_ u: URL) -> Int? {
+        let ok = u.startAccessingSecurityScopedResource()
+        defer { if ok { u.stopAccessingSecurityScopedResource() } }
+        guard let d = try? Data(contentsOf: u), d.count < 30_000_000 else { return nil }
+        guard let t = String(data: d, encoding: .utf8) ?? String(data: d, encoding: .isoLatin1) else { return nil }
+        var seen = Set((imported + reports).map(\.key))
+        let new = Hazard.parse(file: t).filter { seen.insert($0.key).inserted }
+        imported += new
+        return new.count
     }
 
     func importFile(_ u: URL) -> Int? {
