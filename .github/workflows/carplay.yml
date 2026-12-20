@@ -46,20 +46,22 @@ jobs:
           SIMCTL_CHILD_DARBAK_DEMO=trip SIMCTL_CHILD_DARBAK_FROM="الشويخ الصناعية" SIMCTL_CHILD_DARBAK_TO="الفحيحيل" xcrun simctl launch $ID $APP || true
           sleep 12
           cap 2-launched
-          cliclick c:137,262 || true
+          cliclick c:137,262 w:400 c:137,262 || true
           sleep 10; cap 3-car
           sleep 12; cap 4-car
           xcrun simctl terminate $ID $APP || true; sleep 2
           SIMCTL_CHILD_DARBAK_DEMO=route SIMCTL_CHILD_DARBAK_TO="الفحيحيل" SIMCTL_CHILD_DARBAK_FROM="الجابرية" xcrun simctl launch $ID $APP || true
-          sleep 8; cap 5-again; cliclick c:137,262 || true
+          sleep 8; cap 5-again; cliclick c:137,262 w:400 c:137,262 || true
           sleep 10; cap 6-preview
           xcrun simctl terminate $ID $APP || true; sleep 2
           xcrun simctl spawn $ID defaults write $APP speedMargin -int 10 || true
-          cliclick c:137,262; sleep 14; cap 7-browse
+          cliclick c:137,262 w:400 c:137,262; sleep 14; cap 7-browse
           cliclick c:110,140; sleep 3; cap 8-where
           cliclick c:260,200; sleep 4; cap 9-pick
           xcrun simctl spawn $ID log show --last 3m --predicate 'process == "Darbak"' --style compact 2>/dev/null | grep -iE "carplay|exception|fatal" | tail -40 > /tmp/s/log.txt || true
-          cp ~/Library/Logs/DiagnosticReports/Darbak* /tmp/s/ 2>/dev/null || true
+          cp ~/Library/Logs/DiagnosticReports/*CarPlay* ~/Library/Logs/DiagnosticReports/Darbak* /tmp/s/ 2>/dev/null || true
+          ls -la ~/Library/Logs/DiagnosticReports/ | tail -20
+          xcrun simctl spawn $ID log show --last 4m --predicate 'process CONTAINS "CarPlay"' --style compact 2>/dev/null | grep -iE "error|exception|assert|crash|invalid|template" | tail -60 > /tmp/s/host.txt || true
       - name: Publish
         if: always()
         run: |
