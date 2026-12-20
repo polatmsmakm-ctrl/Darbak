@@ -1,0 +1,22 @@
+name: Places source
+# ينزّل أماكن الكويت من Overture Maps (ميتا، مايكروسوفت، Foursquare...) وينشرها في فرع ci-places
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/places.yml"]
+permissions:
+  contents: write
+jobs:
+  places:
+    runs-on: ubuntu-latest
+    steps:
+      - run: pip install --quiet overturemaps
+      - run: |
+          mkdir /tmp/d && cd /tmp/d
+          overturemaps download --bbox=46.5,28.5,48.7,30.15 -f geojsonseq --type=place -o overture.geojsonl
+          wc -l overture.geojsonl; ls -l; head -c 3000 overture.geojsonl
+          gzip -9 overture.geojsonl
+          git init -q -b ci-places && git config user.name github-actions && git config user.email actions@github.com
+          git add . && git commit -qm "Overture places"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-places
