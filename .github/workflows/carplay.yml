@@ -25,29 +25,36 @@ jobs:
         run: |
           ID=$(xcrun simctl list devices available | grep -E "iPhone .*Pro Max" | tail -1 | grep -oE "[0-9A-F-]{36}"); echo "ID=$ID" >> $GITHUB_ENV
           xcodebuild -project Darbak.xcodeproj -scheme Darbak -configuration Release -sdk iphonesimulator -destination "id=$ID" -derivedDataPath build \
-            CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES AD_HOC_CODE_SIGNING_ALLOWED=YES build 2>&1 | tee build.log | grep -E "error:|BUILD" || true
-          A=build/Build/Products/Release-iphonesimulator/Darbak.app; ls $A
-          codesign -f -s - --entitlements CarPlay/CarPlay.entitlements $A && codesign -d --entitlements - $A
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES AD_HOC_CODE_SIGNING_ALLOWED=YES CODE_SIGN_ENTITLEMENTS=$PWD/CarPlay/CarPlay.entitlements build 2>&1 | tee build.log | grep -E "error:|BUILD" || true
+          grep -q "BUILD SUCCEEDED" build.log
       - name: Run on the CarPlay display
         run: |
-          mkdir -p /tmp/s
-          defaults write com.apple.iphonesimulator CarPlay -bool YES
-          defaults write com.apple.iphonesimulator CarPlayExtraOptions -bool YES
+          mkdir -p /tmp/s; APP=com.rashid.darbak
+          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install opencv-python-headless numpy
+          brew install cliclick
+          defaults write com.apple.iphonesimulator CarPlayExtraOptions -bool NO
           xcrun simctl boot $ID; xcrun simctl bootstatus $ID -b > /dev/null
           xcrun simctl install $ID build/Build/Products/Release-iphonesimulator/Darbak.app
-          xcrun simctl privacy $ID grant location com.rashid.darbak
+          xcrun simctl privacy $ID grant location $APP
+          xcrun simctl location $ID set 29.3375,47.9300
           open -a Simulator; sleep 20
-          osascript -e 'tell application "System Events" to tell process "Simulator" to get name of every menu item of menu 1 of menu item "External Displays" of menu "I/O" of menu bar 1' || true
-          osascript -e 'tell application "System Events" to tell process "Simulator" to click menu item 1 of menu 1 of menu item "External Displays" of menu "I/O" of menu bar 1' || true
           osascript -e 'tell application "System Events" to tell process "Simulator" to click (first menu item of menu 1 of menu item "External Displays" of menu "I/O" of menu bar 1 whose name contains "CarPlay")' || true
-          sleep 20
-          screencapture -x /tmp/s/car-desktop1.png || true
-          xcrun simctl io $ID enumerate | tee /tmp/s/displays.txt
-          xcrun simctl io $ID screenshot --display=external /tmp/s/car-home.png || true
-          SIMCTL_CHILD_DARBAK_DEMO=trip SIMCTL_CHILD_DARBAK_FROM="الشويخ الصناعية" SIMCTL_CHILD_DARBAK_TO="الفحيحيل" xcrun simctl launch $ID com.rashid.darbak
-          sleep 25
-          xcrun simctl io $ID screenshot --display=external /tmp/s/car-nav.png || true
-          screencapture -x /tmp/s/car-desktop2.png || true
+          sleep 15
+          osascript -e 'tell application "System Events" to tell process "Simulator" to get {name, position, size} of every window' || true
+          osascript -e 'tell application "System Events" to tell process "Simulator" to set position of (first window whose name contains "CarPlay") to {10, 60}' || true
+          screencapture -x /tmp/s/1-home.png
+          SIMCTL_CHILD_DARBAK_DEMO=trip SIMCTL_CHILD_DARBAK_FROM="الشويخ الصناعية" SIMCTL_CHILD_DARBAK_TO="الفحيحيل" xcrun simctl launch $ID $APP || true
+          sleep 12
+          screencapture -x /tmp/s/2-launched.png
+          /tmp/v/bin/python tools/car_tap.py /tmp/s/2-launched.png || true
+          sleep 10; screencapture -x /tmp/s/3-car.png
+          sleep 12; screencapture -x /tmp/s/4-car.png
+          xcrun simctl terminate $ID $APP || true; sleep 2
+          SIMCTL_CHILD_DARBAK_DEMO=route SIMCTL_CHILD_DARBAK_TO="الفحيحيل" SIMCTL_CHILD_DARBAK_FROM="الجابرية" xcrun simctl launch $ID $APP || true
+          sleep 8; screencapture -x /tmp/s/5-again.png; /tmp/v/bin/python tools/car_tap.py /tmp/s/5-again.png || true
+          sleep 10; screencapture -x /tmp/s/6-preview.png
+          xcrun simctl spawn $ID log show --last 3m --predicate 'process == "Darbak"' --style compact 2>/dev/null | grep -iE "carplay|exception|fatal" | tail -40 > /tmp/s/log.txt || true
+          cp ~/Library/Logs/DiagnosticReports/Darbak* /tmp/s/ 2>/dev/null || true
       - name: Publish
         if: always()
         run: |

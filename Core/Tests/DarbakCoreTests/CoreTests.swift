@@ -167,6 +167,23 @@ final class MiniTests: XCTestCase {
         XCTAssertEqual(gpx[0].limit, 80)
     }
 
+    /// ملفات راشد نفسها: 71 رادار سرعة و5 كاميرات هاتف، وبنفس الحدود بالملفين
+    func testUserRadarFiles() throws {
+        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures")
+        let a = Hazard.parse(file: try String(contentsOf: dir.appendingPathComponent("radars.csv"), encoding: .utf8))
+        let b = Hazard.parse(file: try String(contentsOf: dir.appendingPathComponent("radars.gpx"), encoding: .utf8))
+        for l in [a, b] {
+            XCTAssertEqual(l.count, 76)
+            XCTAssertEqual(l.filter { $0.kind == .camera }.count, 71)
+            XCTAssertEqual(l.filter { $0.kind == .phone }.count, 5)
+            XCTAssertEqual(l.filter { $0.limit == 0 }.count, 9)
+            XCTAssertEqual(Set(l.map(\.limit)), [0, 80, 100, 120])
+        }
+        XCTAssertEqual(a.map(\.limit), b.map(\.limit))
+        XCTAssertEqual(a.map(\.coord), b.map(\.coord))
+        XCTAssertEqual(a.filter { $0.approx == true }.map(\.kind), Array(repeating: .phone, count: 5))
+    }
+
     func testAverageAndExpiry() {
         var a = AverageSpeed(), v: Int?, t = Date(timeIntervalSince1970: 0)
         for i in 0..<60 { v = a.update(road: "جسر", watched: true, speed: i < 30 ? 40 : 20, now: t); t += 1 }

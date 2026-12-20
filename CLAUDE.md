@@ -7,4 +7,6 @@
 - الصور وسجل السواقة التجريبية في فرع `ci-shots`، والـIPA في `ipa-build`.
 - لازم يبقى زر نسب المصدر (OpenStreetMap) ظاهر على الخريطة.
 - `Hazard.swift`: الرادارات والمطبات والسواقة الحرة (`FreeDriver`). المصدر OpenStreetMap وبلاغات المستخدم فقط؛ لا تضف قواعد بيانات تطبيقات ثانية مثل Radarbot.
+- كل ميزة رادار لها زر بـ `RadarSettings` (DriveView.swift). السؤال بعد الرادار نصه «للحين موجود؟».
+- كاربلاي: `App/CarPlay.swift` يحتاج صلاحية من أبل، لا تحطها بالـIPA (شوف `CarPlay/README.md`). النشاط المباشر بـ `Shared/` و`Widgets/`.
 - الخريطة الأساسية بدون نت: workflow `Offline basemap` يبني `kuwait.pmtiles` والخطوط في فرع `ci-basemap`.

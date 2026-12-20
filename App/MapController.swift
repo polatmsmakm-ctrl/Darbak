@@ -385,14 +385,17 @@ extension Hazard {
 }
 
 extension Hazard.Kind {
-    var isCamera: Bool { [.camera, .phone, .redlight, .mobile].contains(self) }
-
     var symbol: String {
         switch self {
         case .camera: return "camera.fill"
         case .phone: return "iphone.gen3"
         case .redlight: return "light.beacon.max.fill"
         case .mobile: return "car.side.fill"
+        case .average: return "arrow.left.and.right"
+        case .tunnel: return "road.lanes"
+        case .likely: return "questionmark.circle.fill"
+        case .school: return "figure.and.child.holdinghands"
+        case .black: return "exclamationmark.triangle.fill"
         case .bump: return "water.waves"
         case .hole: return "circle.dashed"
         case .danger: return "exclamationmark"

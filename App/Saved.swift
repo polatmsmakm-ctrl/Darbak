@@ -142,15 +142,19 @@ final class SavedPlaces: ObservableObject {
     }
 
     /// ملف رادارات CSV أو GPX. يرجع كم رادار جديد داخل الكويت، nil = ما قدرنا نقراه
-    func importHazards(_ u: URL) -> Int? {
+    func importHazards(_ u: URL, known: [Hazard]) -> (new: Int, had: Int)? {
         let ok = u.startAccessingSecurityScopedResource()
         defer { if ok { u.stopAccessingSecurityScopedResource() } }
         guard let d = try? Data(contentsOf: u), d.count < 30_000_000 else { return nil }
         guard let t = String(data: d, encoding: .utf8) ?? String(data: d, encoding: .isoLatin1) else { return nil }
-        var seen = Set((imported + reports).map(\.key))
-        let new = Hazard.parse(file: t).filter { seen.insert($0.key).inserted }
+        // اللي مسجل بالتطبيق من قبل (نفس النوع وأقرب من 30 متر) ما نكرره
+        let all = Hazard.parse(file: t)
+        var have = known + imported + reports, new: [Hazard] = []
+        for h in all where !have.contains(where: { $0.kind == h.kind && abs($0.coord.lat - h.coord.lat) < 0.0004 && Geo.distance($0.coord, h.coord) < 30 }) {
+            new.append(h); have.append(h)
+        }
         imported += new
-        return new.count
+        return (new.count, all.count - new.count)
     }
 
     func importFile(_ u: URL) -> Int? {

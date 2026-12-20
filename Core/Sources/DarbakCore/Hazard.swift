@@ -2,7 +2,31 @@ import Foundation
 
 /// شي على الطريق لازم السايق ينتبه له: رادار، مطب، حفرة...
 public struct Hazard: Sendable, Hashable, Codable {
-    public enum Kind: String, Sendable, Codable, CaseIterable { case camera, phone, redlight, mobile, bump, hole, danger }
+    public enum Kind: String, Sendable, Codable, CaseIterable { 
+        case camera, phone, redlight, average, tunnel, mobile, likely, bump, hole, school, black, danger
+        public var isCamera: Bool {
+            switch self {
+            case .camera, .phone, .redlight, .average, .tunnel, .mobile, .likely: return true
+            default: return false
+            }
+        }
+        public var name: String {
+            switch self {
+            case .camera: return "رادار سرعة"
+            case .phone: return "كاميرا هاتف وحزام"
+            case .redlight: return "كاميرا إشارة"
+            case .average: return "كاميرا متوسط سرعة"
+            case .tunnel: return "كاميرا نفق"
+            case .mobile: return "رادار متنقل"
+            case .likely: return "مكان رادار متنقل"
+            case .bump: return "مطب"
+            case .hole: return "حفرة"
+            case .school: return "منطقة مدرسة"
+            case .black: return "نقطة حوادث"
+            case .danger: return "خطر"
+            }
+        }
+    }
     public var coord: Coord
     public var kind: Kind
     /// حد السرعة عند الرادار، 0 = غير معروف
@@ -27,21 +51,11 @@ public struct Hazard: Sendable, Hashable, Codable {
         }
     }
 
-    public var isCamera: Bool { [.camera, .phone, .redlight, .mobile].contains(kind) }
+    public var isCamera: Bool { kind.isCamera }
 
     public func expired(_ now: Date = Date()) -> Bool { kind == .mobile && (date.map { now.timeIntervalSince($0) > 4 * 3600 } ?? false) }
 
-    public var name: String {
-        switch kind {
-        case .camera: return "رادار سرعة"
-        case .phone: return "كاميرا هاتف وحزام"
-        case .redlight: return "كاميرا إشارة"
-        case .mobile: return "رادار متنقل"
-        case .bump: return "مطب"
-        case .hole: return "حفرة"
-        case .danger: return "خطر"
-        }
-    }
+    public var name: String { kind.name }
 
     /// اللي على المسار فعلاً، مرتبة. الرادار على الاتجاه الثاني ما ينحسب.
     static func along(_ r: Route, _ all: [Hazard], graph: RoadGraph?) -> [(at: Double, hazard: Hazard)] {
@@ -94,30 +108,52 @@ public final class FreeDriver {
 }
 
 extension Hazard {
-    /// يقرأ ملف رادارات عند المستخدم: CSV (lon,lat أو lat,lon مع اسم فيه السرعة) أو GPX
+    private static let words: [(Kind, [String])] = [
+        (.average, ["متوسط", "average", "section", "point to point", "p2p"]), (.tunnel, ["كاميرا نفق", "tunnel"]),
+        (.likely, ["مكان رادار متنقل", "possible mobile", "likely"]), (.mobile, ["متنقل", "mobile"]), (.phone, ["هاتف", "حزام", "phone", "belt"]),
+        (.redlight, ["إشارة", "اشارة", "red light", "redlight", "red_light", "traffic light"]), (.bump, ["مطب", "bump", "hump"]), (.hole, ["حفرة", "pothole"]),
+        (.school, ["مدرسة", "school"]), (.black, ["حوادث", "black spot", "accident"]),
+    ]
+
+    static func kind(of text: String) -> Kind {
+        let n = text.lowercased()
+        // «رادار سرعة شارع مدرسة كذا» يبقى رادار: النوع المكتوب صريح يغلب اسم الشارع
+        if n.contains("رادار سرعة") || n.contains("speed camera") { return .camera }
+        return words.first { $0.1.contains { n.contains($0) } }?.0 ?? .camera
+    }
+
+    /// يقرأ ملف رادارات عند المستخدم: GPX، أو CSV بأي ترتيب أعمدة (يدوّر على عمودين إحداثيات داخل الكويت)
     public static func parse(file text: String) -> [Hazard] {
-        func make(_ a: Double, _ b: Double, _ note: String) -> Hazard? {
+        func make(_ a: Double, _ b: Double, _ note: String, limit: Int?) -> Hazard? {
             let (la, lo) = (28.4...30.2).contains(a) ? (a, b) : (b, a)
             guard (28.4...30.2).contains(la), (46.4...48.8).contains(lo) else { return nil }
-            let n = note.lowercased()
-            let nums = n.split { !$0.isNumber }.compactMap { Int($0) }.filter { (20...140).contains($0) && $0 % 5 == 0 }
-            let kind: Kind = n.contains("bump") || n.contains("مطب") ? .bump : n.contains("phone") || n.contains("belt") || n.contains("هاتف") || n.contains("حزام") ? .phone
-                : n.contains("red") || n.contains("light") || n.contains("إشارة") || n.contains("اشارة") ? .redlight : n.contains("mobile") || n.contains("متنقل") ? .mobile : .camera
-            return Hazard(coord: Coord(la, lo), kind: kind, limit: kind == .bump ? 0 : nums.first ?? 0)
+            // رقم الطريق يجي بين قوسين: «شارع الخليج العربي (25)» مو حد سرعة
+            let clean = note.replacingOccurrences(of: "\\([^)]*\\)", with: " ", options: .regularExpression)
+            let k = kind(of: clean)
+            let l = limit ?? clean.split { !$0.isNumber }.compactMap { Int($0) }.first { (30...140).contains($0) && $0 % 5 == 0 } ?? 0
+            let near = note.contains("تقريبي") || note.lowercased().contains("approx")
+            return Hazard(coord: Coord(la, lo), kind: k, limit: k.isCamera ? l : 0, approx: near ? true : nil)
         }
-        if text.contains("<gpx") || text.contains("<wpt") {
+        if text.contains("<wpt") {
             return text.components(separatedBy: "<wpt").dropFirst().compactMap { c in
                 let q = c.components(separatedBy: CharacterSet(charactersIn: "\"'"))
                 func attr(_ k: String) -> Double? { q.firstIndex { $0.hasSuffix(k + "=") }.flatMap { $0 + 1 < q.count ? Double(q[$0 + 1]) : nil } }
                 guard let a = attr("lat"), let b = attr("lon") else { return nil }
-                let name = c.components(separatedBy: "<name>").dropFirst().first?.components(separatedBy: "</name>").first ?? ""
-                return make(a, b, name)
+                return make(a, b, c.components(separatedBy: "<name>").dropFirst().first?.components(separatedBy: "</name>").first ?? "", limit: nil)
             }
         }
         return text.split(whereSeparator: \.isNewline).compactMap { line in
-            let f = line.split(whereSeparator: { ",;\t".contains($0) }).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \"")) }
-            guard f.count >= 2, let a = Double(f[0]), let b = Double(f[1]) else { return nil }
-            return make(a, b, f.dropFirst(2).joined(separator: " "))
+            let f = line.split(omittingEmptySubsequences: false, whereSeparator: { ",;\t".contains($0) }).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " \"\u{FEFF}")) }
+            let v = f.map { Double($0) ?? 0 }
+            guard let i = f.indices.dropLast().first(where: { i in
+                let a = v[i], b = v[i + 1]
+                return ((28.4...30.2).contains(a) && (46.4...48.8).contains(b)) || ((28.4...30.2).contains(b) && (46.4...48.8).contains(a))
+            }) else { return nil }
+            // الأعمدة الثانية، بدون رابط الخريطة وما بعده
+            var rest: [String] = []
+            for (j, x) in f.enumerated() where j != i && j != i + 1 { if x.contains("http") { break }; rest.append(x) }
+            let limit = rest.compactMap { Int($0) }.first { (20...140).contains($0) }
+            return make(v[i], v[i + 1], rest.filter { Double($0) == nil }.joined(separator: " "), limit: limit)
         }
     }
 }

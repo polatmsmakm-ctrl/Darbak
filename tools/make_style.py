@@ -121,9 +121,9 @@ def style(p):
     text("label-town", "place", ["interpolate", ["linear"], ["zoom"], 7, 12, 13, 18], ["in", ["get", "class"], ["literal", ["town", "city"]]], "text", "Noto Sans Bold", 6, 14.5)
 
     L.append(dict(id="limits", type="symbol", source="limits", minzoom=12.5, layout={"icon-image": ["concat", "lim-", ["to-string", ["get", "v"]]], "icon-padding": 14}))
-    L.append(dict(id="bumps", type="symbol", source="hazards", minzoom=14.5, filter=["in", ["get", "k"], ["literal", ["bump", "hole", "danger"]]],
+    L.append(dict(id="bumps", type="symbol", source="hazards", minzoom=14.5, filter=["in", ["get", "k"], ["literal", ["bump", "hole", "school", "black", "danger"]]],
                   layout={"icon-image": ["concat", "hz-", ["get", "k"]], "icon-allow-overlap": True, "icon-ignore-placement": True}))
-    L.append(dict(id="cameras", type="symbol", source="hazards", minzoom=10.5, filter=["in", ["get", "k"], ["literal", ["camera", "phone", "redlight", "mobile"]]],
+    L.append(dict(id="cameras", type="symbol", source="hazards", minzoom=10.5, filter=["in", ["get", "k"], ["literal", ["camera", "phone", "redlight", "average", "tunnel", "mobile", "likely"]]],
                   layout={"icon-image": ["concat", "hz-", ["get", "k"]], "icon-allow-overlap": True, "icon-ignore-placement": True}))
     L.append(dict(id="saved", type="symbol", source="saved", layout={"icon-image": ["get", "icon"], "icon-allow-overlap": True, "icon-ignore-placement": True, "icon-anchor": "bottom",
                   "text-field": ["step", ["zoom"], "", 13, ["get", "n"]], "text-font": ["Noto Sans Bold"], "text-size": 12, "text-anchor": "top", "text-offset": [0, .25], "text-optional": True},

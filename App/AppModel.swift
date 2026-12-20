@@ -43,7 +43,7 @@ final class AppModel: NSObject, ObservableObject {
     private let speaker = Speaker()
 
     private(set) var index: PlaceIndex?
-    private var hazards: [Hazard] = []
+    private(set) var hazards: [Hazard] = []
     private var driver: FreeDriver?
     private var driveRoute: Route?
     private var overCount = 0

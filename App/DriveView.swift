@@ -100,7 +100,7 @@ struct DriveOverlay: View {
 struct ReportView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    static let kinds: [(Hazard.Kind, String)] = [(.camera, "رادار سرعة"), (.phone, "هاتف وحزام"), (.redlight, "كاميرا إشارة"), (.mobile, "رادار متنقل"), (.bump, "مطب"), (.hole, "حفرة"), (.danger, "خطر ثاني")]
+    static let kinds: [(Hazard.Kind, String)] = [(.camera, "رادار سرعة"), (.phone, "هاتف وحزام"), (.mobile, "رادار متنقل"), (.redlight, "كاميرا إشارة"), (.average, "متوسط سرعة"), (.tunnel, "كاميرا نفق"), (.likely, "مكان متنقل"), (.bump, "مطب"), (.hole, "حفرة"), (.school, "منطقة مدرسة"), (.black, "نقطة حوادث"), (.danger, "خطر ثاني")]
 
     var body: some View {
         VStack(spacing: 16) {
@@ -113,17 +113,17 @@ struct ReportView: View {
                                 .background(k.isCamera ? Color(red: 0.75, green: 0.18, blue: 0.2) : Color(red: 0.98, green: 0.78, blue: 0.18), in: RoundedRectangle(cornerRadius: 16))
                             Text(n).font(.subheadline.weight(.semibold))
                         }
-                        .frame(maxWidth: .infinity, minHeight: 100).background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+                        .frame(maxWidth: .infinity, minHeight: 106).background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
                     }
                     .buttonStyle(.plain)
                 }
             }
-            Text("ينحفظ بمكان سيارتك الحين واتجاهك، والرادار المتنقل يختفي بعد 4 ساعات. خل اللي جنبك يضغطه إذا انت تسوق.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text("ينحفظ بمكان سيارتك الحين واتجاهك. الرادار المتنقل يختفي بعد 4 ساعات، و«مكان متنقل» يبقى لأنه مكان يتكررون فيه. خل اللي جنبك يضغطه إذا انت تسوق.").font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
         .environment(\.layoutDirection, .rightToLeft)
-        .presentationDetents([.height(490)])
+        .presentationDetents([.height(640), .large])
     }
 }
 
@@ -265,8 +265,7 @@ struct RadarSettings: View {
             } footer: { Text("إذا طفيته تصير الخريطة ملاحة بس، بدون أي رادار أو مطب.") }
             if prefs.radar {
                 Section("شنو ننبهك عليه") {
-                    kind(.camera, "رادار سرعة"); kind(.phone, "كاميرا هاتف وحزام"); kind(.redlight, "كاميرا إشارة"); kind(.mobile, "رادار متنقل")
-                    kind(.bump, "مطب"); kind(.hole, "حفرة"); kind(.danger, "خطر ثاني")
+                    ForEach(Hazard.Kind.allCases, id: \.self) { k in kind(k, k.name) }
                 }
                 Section {
                     Picker("مسافة التنبيه", selection: $prefs.alertRange) { Text("قريب").tag(0); Text("عادي").tag(1); Text("بعيد").tag(2) }
@@ -298,7 +297,7 @@ struct RadarSettings: View {
         .navigationTitle("الرادارات والسرعة").navigationBarTitleDisplayMode(.inline)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText, .plainText, .xml, .data]) { r in
             guard case .success(let u) = r else { return }
-            note = saved.importHazards(u).map { $0 == 0 ? "ما لقينا بالملف رادارات جديدة داخل الكويت." : "انضاف \($0)." } ?? "ما قدرنا نقرا الملف."
+            note = saved.importHazards(u, known: model.hazards).map { r in r.new + r.had == 0 ? "ما لقينا بالملف رادارات داخل الكويت." : r.new == 0 ? "كل الـ\(r.had) اللي بالملف موجودة بالتطبيق من قبل." : "انضاف \(r.new)" + (r.had > 0 ? "، و\(r.had) عندك من قبل." : ".") } ?? "ما قدرنا نقرا الملف."
         }
         .alert("استيراد", isPresented: Binding(get: { note != nil }, set: { if !$0 { note = nil } })) { Button("تمام") {} } message: { Text(note ?? "") }
     }
