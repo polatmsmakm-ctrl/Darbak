@@ -30,7 +30,7 @@ jobs:
       - name: Run on the CarPlay display
         run: |
           mkdir -p /tmp/s; APP=com.rashid.darbak
-          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install opencv-python-headless numpy
+          cap() { for k in 1 2 3 4; do screencapture -x /tmp/s/$1.png 2>/dev/null && return 0; sleep 2; done; xcrun simctl io $ID screenshot --display=external /tmp/s/$1.png || true; }
           brew install cliclick
           defaults write com.apple.iphonesimulator CarPlayExtraOptions -bool NO
           xcrun simctl boot $ID; xcrun simctl bootstatus $ID -b > /dev/null
@@ -42,17 +42,22 @@ jobs:
           sleep 15
           osascript -e 'tell application "System Events" to tell process "Simulator" to get {name, position, size} of every window' || true
           osascript -e 'tell application "System Events" to tell process "Simulator" to set position of (first window whose name contains "CarPlay") to {10, 60}' || true
-          screencapture -x /tmp/s/1-home.png
+          cap 1-home
           SIMCTL_CHILD_DARBAK_DEMO=trip SIMCTL_CHILD_DARBAK_FROM="الشويخ الصناعية" SIMCTL_CHILD_DARBAK_TO="الفحيحيل" xcrun simctl launch $ID $APP || true
           sleep 12
-          screencapture -x /tmp/s/2-launched.png
-          /tmp/v/bin/python tools/car_tap.py /tmp/s/2-launched.png || true
-          sleep 10; screencapture -x /tmp/s/3-car.png
-          sleep 12; screencapture -x /tmp/s/4-car.png
+          cap 2-launched
+          cliclick c:137,262 || true
+          sleep 10; cap 3-car
+          sleep 12; cap 4-car
           xcrun simctl terminate $ID $APP || true; sleep 2
           SIMCTL_CHILD_DARBAK_DEMO=route SIMCTL_CHILD_DARBAK_TO="الفحيحيل" SIMCTL_CHILD_DARBAK_FROM="الجابرية" xcrun simctl launch $ID $APP || true
-          sleep 8; screencapture -x /tmp/s/5-again.png; /tmp/v/bin/python tools/car_tap.py /tmp/s/5-again.png || true
-          sleep 10; screencapture -x /tmp/s/6-preview.png
+          sleep 8; cap 5-again; cliclick c:137,262 || true
+          sleep 10; cap 6-preview
+          xcrun simctl terminate $ID $APP || true; sleep 2
+          xcrun simctl spawn $ID defaults write $APP speedMargin -int 10 || true
+          cliclick c:137,262; sleep 14; cap 7-browse
+          cliclick c:110,140; sleep 3; cap 8-where
+          cliclick c:260,200; sleep 4; cap 9-pick
           xcrun simctl spawn $ID log show --last 3m --predicate 'process == "Darbak"' --style compact 2>/dev/null | grep -iE "carplay|exception|fatal" | tail -40 > /tmp/s/log.txt || true
           cp ~/Library/Logs/DiagnosticReports/Darbak* /tmp/s/ 2>/dev/null || true
       - name: Publish

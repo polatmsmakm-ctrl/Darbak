@@ -329,7 +329,7 @@ def bilingual(name):
         return None
     ar, en = (a, b) if ARABIC.search(a) else (b, a)
     x, y = skeleton(ar), skeleton(en)
-    if any(r.match(ar) for r, _ in BRAND) and x[:2] == y[:2]:
+    if any(r.match(ar) and skeleton(n)[:2] == y[:2] for r, n in BRAND):
         return en
     # مو براند أجنبي: يبقى اللي كتبه صاحب المحل أول
     return a if len(x) >= 2 and (x == y or (len(y) >= 3 and (x.startswith(y) or y.startswith(x)))) else None
