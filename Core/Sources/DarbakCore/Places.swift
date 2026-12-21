@@ -28,7 +28,7 @@ public final class PlaceIndex: @unchecked Sendable {
     public static let kindNames: [String: String] = [
         "area": "منطقة", "block": "قطعة", "street": "شارع", "mosque": "مسجد", "fuel": "محطة بنزين", "hospital": "مستشفى",
         "clinic": "عيادة", "pharmacy": "صيدلية", "restaurant": "مطعم", "cafe": "كوفي قهوة", "school": "مدرسة", "university": "جامعة كلية",
-        "bank": "بنك", "police": "مخفر شرطة", "parking": "مواقف", "mall": "مجمع مول", "market": "سوبرماركت بقالة تموينات", "coop": "جمعية تعاونية سوق مركزي", "car": "سيارات كراج",
+        "bank": "بنك", "police": "مخفر شرطة", "parking": "مواقف", "mall": "مجمع مول", "market": "سوبرماركت بقالة تموينات", "coop": "جمعية تعاونية سوق مركزي coop cooperative society", "car": "سيارات كراج",
         "shop": "محل", "hotel": "فندق", "park": "حديقة", "sport": "نادي ملعب", "beach": "شاطئ بحر", "airport": "مطار", "fun": "ترفيه",
         "gov": "جهة حكومية", "place": "مكان", "pin": "موقع على الخريطة",
     ]
@@ -94,7 +94,9 @@ public final class PlaceIndex: @unchecked Sendable {
     }
 
     static func words(_ s: String) -> [[UInt8]] {
-        normalize(s).split(separator: " ").map { w in
+        let n = normalize(s)
+        let t = n.contains("co") ? n.replacingOccurrences(of: "\\bco[ .-]?op\\b", with: "coop", options: .regularExpression) : n
+        return t.split(separator: " ").map { w in
             let t = w.hasPrefix("ال") && w.count > 4 ? w.dropFirst(2) : w
             return Array(t.utf8)
         }
@@ -305,9 +307,11 @@ public final class PlaceIndex: @unchecked Sendable {
                 if adjacent(k, u) { score += 14 } else if adjacent(x, u) { score += 6 } else { ok = false; break }
             }
             guard ok else { continue }
+            var order: [Int] = []
             for g in grades {
-                var best: Float = 0
-                for (j, w) in k.enumerated() { let v = g.name[Int(w)]; if v > 0 { best = max(best, v + (j == 0 ? 2 : 0)) } }
+                var best: Float = 0, at = -1
+                for (j, w) in k.enumerated() { let v = g.name[Int(w)]; if v > 0, v + (j == 0 ? 2 : 0) > best { best = v + (j == 0 ? 2 : 0); at = j } }
+                order.append(at)
                 if best == 0 { for w in x { best = max(best, g.area[Int(w)]) } }
                 if best == 0 { ok = false; break }
                 score += Double(best)
@@ -326,6 +330,10 @@ public final class PlaceIndex: @unchecked Sendable {
                 guard best <= gluedTol else { continue }
                 score = 8 - best * 3
             }
+            // الكلمات بنفس ترتيب البحث وورا بعض: «غرب عبدالله المبارك» أقرب من «مبارك العبدالله غرب»
+            // كلمة البحث هي نوع المكان نفسه (coop، جمعية، صيدلية...)
+            if ok { for g in grades where x.contains(where: { g.name[Int($0)] >= 10 }) { score += 2; break } }
+            if ok, order.count > 1, !order.contains(-1), zip(order, order.dropFirst()).allSatisfy({ $1 == $0 + 1 }) { score += 3 }
             let spare = nameCount[i] - qs.count - pairs.count * 2
             score += spare <= 0 ? 1 : -min(2, Double(spare) * 0.5)
             score += weight[i] * 0.2

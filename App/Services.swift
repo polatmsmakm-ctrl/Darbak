@@ -16,6 +16,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     func start() {
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBest
+        manager.distanceFilter = kCLDistanceFilterNone
         manager.activityType = .automotiveNavigation
         manager.requestWhenInUseAuthorization()
         manager.startUpdatingLocation()

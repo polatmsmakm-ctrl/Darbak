@@ -154,7 +154,7 @@ struct NavOverlay: View {
         HStack(spacing: 12) {
             if model.snap != nil {
                 VStack(spacing: 0) {
-                    Text("\(Int(model.speed * 3.6))").font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit()
+                    Text("\(model.shownKmh)").font(.system(size: 24, weight: .bold, design: .rounded)).monospacedDigit()
                     Text("كم/س").font(.caption2).foregroundStyle(.secondary)
                 }
                 .frame(width: 54)

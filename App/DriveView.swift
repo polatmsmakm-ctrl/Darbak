@@ -81,7 +81,7 @@ struct DriveOverlay: View {
     }
 
     private var gauge: some View {
-        let v = Int((model.speed * 3.6).rounded()), top = Double(max(60, (model.snap?.limit.value ?? 0) + 40))
+        let v = model.shownKmh, top = Double(max(60, (model.snap?.limit.value ?? 0) + 40))
         return ZStack {
             Circle().trim(from: 0.12, to: 0.88).stroke(Color.secondary.opacity(0.2), style: StrokeStyle(lineWidth: 9, lineCap: .round)).rotationEffect(.degrees(90))
             Circle().trim(from: 0.12, to: 0.12 + 0.76 * min(1, Double(v) / top)).stroke(model.isOver ? Color.red : Color.route, style: StrokeStyle(lineWidth: 9, lineCap: .round)).rotationEffect(.degrees(90))
@@ -167,7 +167,7 @@ struct HudView: View {
     @AppStorage("hudFlip") private var flip = true
 
     var body: some View {
-        let v = Int((model.speed * 3.6).rounded()), s = model.snap
+        let v = model.shownKmh, s = model.snap
         ZStack {
             Color.black.ignoresSafeArea()
             VStack(spacing: 26) {
@@ -268,7 +268,7 @@ struct RadarSettings: View {
                     ForEach(Hazard.Kind.allCases, id: \.self) { k in kind(k, k.name) }
                 }
                 Section {
-                    Picker("مسافة التنبيه", selection: $prefs.alertRange) { Text("قريب").tag(0); Text("عادي").tag(1); Text("بعيد").tag(2) }
+                    Picker("مسافة التنبيه", selection: $prefs.alertRange) { Text("500 م").tag(0); Text("1 كم").tag(1); Text("1.5 كم").tag(2) }
                     Toggle("نغمة قبل الكلام", isOn: $prefs.tones)
                     Toggle("اهتزاز", isOn: $prefs.vibrate)
                     Picker("نبهني إذا زدت عن الحد", selection: $prefs.speedMargin) {
@@ -286,10 +286,18 @@ struct RadarSettings: View {
                     if !saved.dismissed.isEmpty { Button("رجّع اللي خفيتها (\(saved.dismissed.count))") { saved.dismissed = [] } }
                 } header: { Text("رادارات زيادة") } footer: { Text("ملف CSV أو GPX فيه إحداثيات رادارات الكويت. الرادارات المسجلة بالتطبيق مو كلها، واللي عليها «بهالمنطقة» مكانها تقريبي.") }
             }
+            Section {
+                Picker("عداد السرعة", selection: $prefs.speedOffset) {
+                    Text("السرعة الحقيقية").tag(0); Text("+2٪").tag(2); Text("+3٪").tag(3); Text("+4٪").tag(4); Text("+5٪").tag(5); Text("+7٪").tag(7)
+                }
+            } header: { Text("قياس السرعة") } footer: {
+                Text("السرعة من الأقمار الصناعية مباشرة، دقتها تقريباً ±1 كم/س. عداد السيارة عادة يقرا أعلى من الحقيقي بشوي، فإذا تبي الرقم يطابق عدادك اختار الفرق. التنبيهات تحسب على الحقيقية لأن الرادار يقيس الحقيقية.")
+            }
             Section("مميزات ثانية") {
                 Toggle("لوحات السرعة على الخريطة", isOn: $prefs.limitSigns)
                 Toggle("زر العرض على الزجاج", isOn: $prefs.hudButton)
                 Toggle("شاشة القفل وكاربلاي", isOn: $prefs.liveActivity)
+                if prefs.liveActivity { Toggle("ابدأ السواقة لما يتصل كاربلاي", isOn: $prefs.carAutoDrive) }
                 Toggle("حفظ إحصائيات السواقة", isOn: $prefs.tripStats)
                 if prefs.tripStats || !saved.trips.isEmpty { NavigationLink("إحصائيات السواقة") { TripsView() } }
             }

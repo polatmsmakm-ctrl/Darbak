@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreLocation
 import DarbakCore
 import MapKit
@@ -58,6 +59,11 @@ final class AppModel: NSObject, ObservableObject {
     private var trip: Trip?
     private var tripPoint: (d: Double, at: Date, hazard: String?)?
     private let live = LiveDrive()
+    private var speedFilter = SpeedFilter()
+    /// متصل بكاربلاي (أو سماعة سيارة)
+    @Published private(set) var inCar = false
+    /// السرعة اللي تنعرض: الحقيقية، أو معدّلة تطابق عداد السيارة
+    var shownKmh: Int { Int((speed * 3.6 * (1 + Double(prefs.speedOffset) / 100)).rounded()) }
     /// طرق فيها كاميرات من نقطة إلى نقطة (إعلان الإدارة العامة للمرور، مارس 2025)
     private let averageRoads: Set<String> = ["جسر الشيخ جابر الأحمد الصباح", "شارع التعاون", "طريق الفحيحيل السريع", "طريق المقوع"]
     private var router: Router?
@@ -117,6 +123,19 @@ final class AppModel: NSObject, ObservableObject {
         map.showUser(true)
         #endif
         Task { await load() }
+        let n = NotificationCenter.default
+        n.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.checkCar() } }
+        n.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.checkCar() } }
+    }
+
+    /// ركبت السيارة واتصل كاربلاي: نبدأ السواقة الحرة عشان الرادار والسرعة يطلعون على شاشة السيارة
+    func checkCar() {
+        let car = AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .carAudio }
+        defer { inCar = car }
+        guard car, !inCar, prefs.carAutoDrive, phase == .browse, router != nil,
+              UIApplication.shared.applicationState == .active else { return }
+        trace("carplay connected")
+        startDriving()
     }
 
     private func load() async {
@@ -151,7 +170,7 @@ final class AppModel: NSObject, ObservableObject {
             navigator = n
         }
         if phase == .navigating || phase == .driving {
-            if prefs.liveActivity { if !live.running { live.start(phase == .driving ? "" : selected?.name ?? "") } } else { live.stop() }
+            if prefs.liveActivity { if !live.running, let m = live.start(phase == .driving ? "" : selected?.name ?? "") { flash(m) } } else { live.stop() }
         }
     }
 
@@ -229,7 +248,7 @@ final class AppModel: NSObject, ObservableObject {
         tripPoint = nil
         averageSpeed = AverageSpeed(); average = nil
         asked = []; asking = nil
-        if prefs.liveActivity { live.start(name) }
+        if prefs.liveActivity, let m = live.start(name) { flash(m) }
     }
 
     private func endDrive() {
@@ -240,7 +259,7 @@ final class AppModel: NSObject, ObservableObject {
 
     /// أقرب شي يستاهل ينعرض: رادار قبل كيلو، ومطب قبل 200 متر
     var shownHazard: (distance: Double, hazard: Hazard)? {
-        guard let h = snap?.hazard, snap?.arrived != true, h.distance < (h.hazard.isCamera ? 900 * max(0.7, prefs.reach) : 200) else { return nil }
+        guard let h = snap?.hazard, snap?.arrived != true, h.distance < (h.hazard.isCamera ? 1000 * prefs.reach + 60 : 200) else { return nil }
         return h
     }
 
@@ -267,13 +286,14 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     private func moved(_ l: CLLocation) {
-        if !simulating { speed = max(0, l.speed) }
         let c = Coord(l.coordinate.latitude, l.coordinate.longitude)
+        let v = speedFilter.update(t: l.timestamp.timeIntervalSince1970, at: c, accuracy: l.horizontalAccuracy, speed: l.speed, speedAccuracy: l.speedAccuracy)
+        if !simulating { speed = v }
         if phase == .navigating, !simulating, !finished, let nav = navigator {
-            let s = nav.update(c, speed: max(0, l.speed), heading: l.course, accuracy: l.horizontalAccuracy)
-            if s.offRoute { reroute(c, heading: l.speed > 2 ? l.course : -1) } else { show(s, speed: max(0, l.speed)) }
+            let s = nav.update(c, speed: v, heading: l.course, accuracy: l.horizontalAccuracy)
+            if s.offRoute { reroute(c, heading: v > 2 ? l.course : -1) } else { show(s, speed: v) }
         } else if phase == .driving {
-            drive(c, speed: max(0, l.speed), heading: l.course, accuracy: l.horizontalAccuracy)
+            drive(c, speed: v, heading: l.course, accuracy: l.horizontalAccuracy)
         } else if !centeredOnce, phase == .browse, selected == nil, inKuwait(c) {
             centeredOnce = true
             map.fly(to: c, zoom: 14.5)

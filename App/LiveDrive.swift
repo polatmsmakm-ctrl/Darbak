@@ -11,12 +11,21 @@ final class LiveDrive {
 
     var running: Bool { activity != nil }
 
-    func start(_ destination: String) {
+    /// يرجع رسالة للمستخدم إذا ما قدر يبدأ
+    @discardableResult
+    func start(_ destination: String) -> String? {
         stop()
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+            return "شاشة السيارة والقفل مطفية: الإعدادات ← التطبيقات ← دربك ← Live Activities"
+        }
         last = .init()
         last.title = destination.isEmpty ? "سواقة حرة" : destination
-        activity = try? Activity.request(attributes: DriveActivity(destination: destination), content: .init(state: last, staleDate: nil))
+        do {
+            activity = try Activity.request(attributes: DriveActivity(destination: destination), content: .init(state: last, staleDate: nil))
+            return nil
+        } catch {
+            return "ما قدرت أعرض على شاشة السيارة: \(error.localizedDescription)"
+        }
     }
 
     func update(_ s: DriveActivity.ContentState) {

@@ -119,7 +119,7 @@ final class MiniTests: XCTestCase {
         let nav = Navigator(route: r, hazards: h, graph: router.graph)
         var said: [String] = []
         for d in stride(from: 0.0, to: r.distance, by: 20) { if let s = nav.advance(to: d, speed: 30).say { said.append(s) } }
-        XCTAssertEqual(said.filter { $0.contains("رادار") }, ["رادار سرعة بعد 500 متر، الحد 100، خفف سرعتك"])
+        XCTAssertEqual(said.filter { $0.contains("رادار") }, ["رادار سرعة بعد كيلو، الحد 100، خفف سرعتك", "خفف سرعتك، رادار سرعة بعد 300 متر"])
         XCTAssertEqual(said.filter { $0.contains("مطب") }, ["مطبات قدامك"])
         XCTAssertEqual(said.filter { $0.contains("حفرة") }, ["حفرة قدامك، انتبه"])
     }
@@ -134,7 +134,7 @@ final class MiniTests: XCTestCase {
             last = s ?? last
         }
         XCTAssertEqual(said.filter { $0.contains("متوسط") }.count, 1)
-        XCTAssertEqual(said.filter { $0.contains("رادار") }, ["رادار سرعة بعد 300 متر، الحد 60، خفف سرعتك"])
+        XCTAssertEqual(said.filter { $0.contains("رادار") }, ["رادار سرعة بعد كيلو، الحد 60، خفف سرعتك", "خفف سرعتك، رادار سرعة بعد 300 متر"])
         XCTAssertEqual(last?.road, "طريق الملك فهد")
         XCTAssertFalse(said.contains { $0.contains("وصلت") || $0.contains("خذ") })
     }
@@ -182,6 +182,31 @@ final class MiniTests: XCTestCase {
         XCTAssertEqual(a.map(\.limit), b.map(\.limit))
         XCTAssertEqual(a.map(\.coord), b.map(\.coord))
         XCTAssertEqual(a.filter { $0.approx == true }.map(\.kind), Array(repeating: .phone, count: 5))
+    }
+
+    func testSpeedFilter() {
+        // 100 كم/س بالضبط مع رجفة ±0.5 م/ث: لازم يطلع 99 إلى 101
+        var f = SpeedFilter(), v = 0.0, c = Coord(29.3, 47.9)
+        for i in 0..<40 {
+            c = Geo.destination(c, bearing: 90, distance: 27.78)
+            v = f.update(t: Double(i), at: c, accuracy: 5, speed: 27.78 + (i % 2 == 0 ? 0.5 : -0.5), speedAccuracy: 0.6)
+        }
+        XCTAssertEqual(v * 3.6, 100, accuracy: 1.2)
+        // بدون سرعة من الجهاز: من المسافة بين النقاط
+        var g = SpeedFilter(); c = Coord(29.3, 47.9)
+        for i in 0..<20 { c = Geo.destination(c, bearing: 0, distance: 22.22); v = g.update(t: Double(i), at: c, accuracy: 6, speed: -1, speedAccuracy: -1) }
+        XCTAssertEqual(v * 3.6, 80, accuracy: 1.5)
+        // قراءة غلط وحدة (200 كم/س فجأة) ما تخرب الرقم
+        v = g.update(t: 20, at: Geo.destination(c, bearing: 0, distance: 22.22), accuracy: 6, speed: 55, speedAccuracy: 0.5)
+        XCTAssertLessThan(v * 3.6, 84)
+        // تسارع حقيقي من 0 إلى 100 بـ10 ثواني: يتبعه بفرق أقل من 5 كم/س
+        var r = SpeedFilter(); c = Coord(29.3, 47.9)
+        for i in 0...10 { let s = 2.778 * Double(i); c = Geo.destination(c, bearing: 0, distance: s); v = r.update(t: Double(i), at: c, accuracy: 5, speed: s, speedAccuracy: 0.5) }
+        XCTAssertEqual(v * 3.6, 100, accuracy: 5)
+        // واقف
+        var h = SpeedFilter()
+        for i in 0..<10 { v = h.update(t: Double(i), at: Coord(29.3, 47.9), accuracy: 5, speed: 0.3, speedAccuracy: 0.4) }
+        XCTAssertEqual(v, 0)
     }
 
     func testAverageAndExpiry() {

@@ -41,9 +41,10 @@ public final class Navigator {
     private let averageRoads: Set<String>
     private let free: Bool
     private var warned: Set<Hazard> = []
+    private var reminded: Set<Hazard> = []
     private var calmUntil = -1.0
     private var lastAverage = ""
-    /// 0.7 قريب، 1 عادي، 1.5 بعيد
+    /// مسافة أول تنبيه للرادار بالكيلو: 0.5 أو 1 أو 1.5
     public var reach = 1.0
 
     /// free: سواقة بدون وجهة، فلا أوامر لف ولا وصول. after: الملاح السابق عشان ما نكرر التنبيه
@@ -54,6 +55,7 @@ public final class Navigator {
         self.averageRoads = averageRoads
         self.free = free
         warned = after?.warned ?? []
+        reminded = after?.reminded ?? []
         lastAverage = after?.lastAverage ?? ""
     }
 
@@ -122,9 +124,9 @@ public final class Navigator {
         if !off, !free { say = announce(k, dk, after, speed, arrived) }
         let d = route.legs[route.leg(at: progress)]
         let road = graph?.name(d) ?? "", limit: (value: Int, exact: Bool) = graph?.limit(d) ?? (0, false)
-        let hi = hazards.first { $0.at > progress - 4 && $0.at < progress + ($0.hazard.isCamera ? 1200 * max(1, reach) : 350) && !(free && $0.at - progress > 1200) }
+        let hi = hazards.first { $0.at > progress - 4 && $0.at < progress + ($0.hazard.isCamera ? 1000 * reach + 60 : 350) }
         if !off, say == nil {
-            if let w = warn(speed) { say = w.text; alert = (w.hazard, w.hazard.isCamera && (w.hazard.limit > 0 ? speed * 3.6 > Double(w.hazard.limit) + 3 : limit.exact && speed * 3.6 > Double(limit.value) + 3)) }
+            if let w = warn(speed, road: limit) { say = w.text; alert = (w.hazard, w.hazard.isCamera && (w.hazard.limit > 0 ? speed * 3.6 > Double(w.hazard.limit) + 3 : limit.exact && speed * 3.6 > Double(limit.value) + 3)) }
             else { say = average(road) }
         }
         return NavSnapshot(progress: progress, point: route.coord(at: progress), bearing: route.bearing(at: progress + 4),
@@ -134,11 +136,19 @@ public final class Navigator {
                            passed: hazards.last { $0.at <= progress && $0.at > progress - 250 && $0.hazard.isCamera }?.hazard, alert: alert)
     }
 
-    private func warn(_ speed: Double) -> (text: String, hazard: Hazard)? {
-        for (at, h) in hazards where at > progress && !warned.contains(h) {
+    private func warn(_ speed: Double, road: (value: Int, exact: Bool)) -> (text: String, hazard: Hazard)? {
+        for (at, h) in hazards where at > progress && (!warned.contains(h) || h.isCamera) {
             let d = at - progress
             if h.isCamera {
-                guard d < max(300, speed * 18) * reach else { continue }
+                // أول تنبيه قبل كيلو (أو حسب الإعداد)، وتذكير قبل 300 متر إذا للحين مسرع
+                if warned.contains(h) || d > 1000 * reach {
+                    let l = h.limit > 0 ? h.limit : (road.exact ? road.value : 0)
+                    if !reminded.contains(h), d < 300, l > 0, speed * 3.6 > Double(l) + 3 {
+                        reminded.insert(h)
+                        return ("خفف سرعتك، \(h.name) بعد \(Phrases.spokenDistance(d))", h)
+                    }
+                    continue
+                }
                 warned.insert(h)
                 let l = h.limit > 0 ? "، الحد \(h.limit)" : ""
                 let fast = h.limit > 0 && speed * 3.6 > Double(h.limit) + 3 ? "، خفف سرعتك" : ""

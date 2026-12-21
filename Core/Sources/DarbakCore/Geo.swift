@@ -17,6 +17,15 @@ public enum Geo {
     }
 
     /// الاتجاه بالدرجات من الشمال مع عقارب الساعة
+    /// نقطة على بعد distance متر باتجاه bearing درجة
+    public static func destination(_ a: Coord, bearing: Double, distance: Double) -> Coord {
+        let r = 6_371_000.0, d = distance / r, b = bearing * .pi / 180
+        let la = a.lat * .pi / 180, lo = a.lon * .pi / 180
+        let la2 = asin(sin(la) * cos(d) + cos(la) * sin(d) * cos(b))
+        let lo2 = lo + atan2(sin(b) * sin(d) * cos(la), cos(d) - sin(la) * sin(la2))
+        return Coord(la2 * 180 / .pi, lo2 * 180 / .pi)
+    }
+
     public static func bearing(_ a: Coord, _ b: Coord) -> Double {
         let x = (b.lon - a.lon) * cos((a.lat + b.lat) * .pi / 360)
         let y = b.lat - a.lat

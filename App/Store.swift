@@ -14,6 +14,9 @@ final class Prefs: ObservableObject {
     @Published var offKinds: Set<String> { didSet { d.set(Array(offKinds), forKey: "offKinds") } }
     /// مسافة التنبيه: 0 قريب، 1 عادي، 2 بعيد
     @Published var alertRange: Int { didSet { d.set(alertRange, forKey: "alertRange") } }
+    /// كم بالمية نزيد على السرعة عشان تطابق عداد السيارة (0 = الحقيقية)
+    @Published var speedOffset: Int { didSet { d.set(speedOffset, forKey: "speedOffset") } }
+    @Published var carAutoDrive: Bool { didSet { d.set(carAutoDrive, forKey: "carAutoDrive") } }
     @Published var tones: Bool { didSet { d.set(tones, forKey: "tones") } }
     @Published var vibrate: Bool { didSet { d.set(vibrate, forKey: "vibrate") } }
     /// الزر الرئيسي: يطفي كل التنبيهات مرة وحدة
@@ -36,13 +39,15 @@ final class Prefs: ObservableObject {
     @Published var theme: Int { didSet { d.set(theme, forKey: "theme") } }
 
     init() {
-        d.register(defaults: ["lineWidth": 5.0, "showBranches": true, "voice": true, "junctionCard": true, "autoZoom": true, "alertRange": 1, "radar": true, "averageMeter": true, "tripStats": true, "hudButton": true, "reportButton": true, "tones": true, "vibrate": true, "askStill": true, "liveActivity": true, "limitSigns": true, "speedMargin": 10, "theme": 0])
+        d.register(defaults: ["lineWidth": 5.0, "showBranches": true, "voice": true, "junctionCard": true, "autoZoom": true, "alertRange": 1, "speedOffset": 0, "carAutoDrive": true, "radar": true, "averageMeter": true, "tripStats": true, "hudButton": true, "reportButton": true, "tones": true, "vibrate": true, "askStill": true, "liveActivity": true, "limitSigns": true, "speedMargin": 10, "theme": 0])
         lineWidth = d.double(forKey: "lineWidth")
         showBranches = d.bool(forKey: "showBranches")
         voice = d.bool(forKey: "voice")
         junctionCard = d.bool(forKey: "junctionCard")
         autoZoom = d.bool(forKey: "autoZoom")
         alertRange = d.integer(forKey: "alertRange")
+        speedOffset = d.integer(forKey: "speedOffset")
+        carAutoDrive = d.bool(forKey: "carAutoDrive")
         tones = d.bool(forKey: "tones")
         vibrate = d.bool(forKey: "vibrate")
         radar = d.bool(forKey: "radar")
@@ -68,7 +73,7 @@ final class Prefs: ObservableObject {
 
     /// يتغير إذا تغير أي إعداد يأثر على الرادارات
     var radarKey: String { "\(radar) \(offKinds.sorted()) \(alertRange) \(averageMeter) \(limitSigns) \(liveActivity)" }
-    var reach: Double { [0.65, 1, 1.6][min(2, max(0, alertRange))] }
+    var reach: Double { [0.5, 1, 1.5][min(2, max(0, alertRange))] }
 
     var scheme: ColorScheme? { theme == 1 ? .light : (theme == 2 ? .dark : nil) }
 }
