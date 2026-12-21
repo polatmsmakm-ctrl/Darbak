@@ -208,6 +208,7 @@ final class MiniTests: XCTestCase {
         XCTAssertEqual(show(Lane.infer(incoming: 3, counts: [2, 2], angles: [-15, 15], ramps: [false, false], ours: 1)), ".XX")
         // عدد المخرج مو معروف: حارة وحدة إذا منحدر
         XCTAssertEqual(show(Lane.infer(incoming: 3, counts: [0, 0], angles: [-18, 4], ramps: [true, false], ours: 0)), "X..")
+        XCTAssertEqual(Lane.infer(incoming: 3, counts: [2, 1], angles: [0, 5], ramps: [false, true], ours: 1).last?.directions, ["slight_right"])
         // ما نعرف حارات الطريق الداخل
         XCTAssertTrue(Lane.infer(incoming: 0, counts: [2, 1], angles: [0, 20], ramps: [false, true], ours: 1).isEmpty)
     }

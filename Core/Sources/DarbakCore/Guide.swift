@@ -40,7 +40,13 @@ public struct Lane: Sendable, Equatable {
                 else { let m = max(0, min(n - w, (n - w) / 2)); ranges.append(m..<(m + w)) }
             }
         }
-        func dir(_ i: Int) -> String { angles[i] < -12 ? "slight_left" : (angles[i] > 12 ? "slight_right" : "through") }
+        func dir(_ i: Int) -> String {
+            if angles[i] < -12 { return "slight_left" }
+            if angles[i] > 12 { return "slight_right" }
+            // مخرج شبه مستقيم: السهم يميل لجهته
+            if ramps[i], counts.count > 1 { return i == 0 ? "slight_left" : (i == counts.count - 1 ? "slight_right" : "through") }
+            return "through"
+        }
         let lanes = (0..<n).map { k -> Lane in
             let hit = ranges.indices.filter { ranges[$0].contains(k) }
             return Lane(directions: hit.isEmpty ? ["through"] : hit.map(dir), isOurs: hit.contains(ours))
