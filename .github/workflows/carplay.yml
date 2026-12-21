@@ -38,6 +38,10 @@ jobs:
           xcrun simctl privacy $ID grant location $APP
           xcrun simctl location $ID set 29.3375,47.9300
           open -a Simulator; sleep 20
+          xcrun simctl launch $ID $APP || true; sleep 15
+          mkdir -p /tmp/s/crash; cp ~/Library/Logs/DiagnosticReports/Darbak* /tmp/s/crash/ 2>/dev/null || true; ls /tmp/s/crash
+          xcrun simctl spawn $ID log show --last 1m --predicate 'process == "Darbak"' --style compact 2>/dev/null | grep -iE "fault|fatal|error|exception|crash" | tail -40 > /tmp/s/crash/log.txt || true
+          xcrun simctl terminate $ID $APP || true
           osascript -e 'tell application "System Events" to tell process "Simulator" to click (first menu item of menu 1 of menu item "External Displays" of menu "I/O" of menu bar 1 whose name contains "CarPlay")' || true
           sleep 15
           osascript -e 'tell application "System Events" to tell process "Simulator" to get {name, position, size} of every window' || true
