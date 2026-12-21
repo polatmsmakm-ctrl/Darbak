@@ -158,7 +158,7 @@ final class AppModel: NSObject, ObservableObject {
                 self.applyDim()
             }
         }
-        ticker = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in Task { @MainActor in self?.tick() } }
+        ticker = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in Task { @MainActor in self?.nightTick() } }
         let n = NotificationCenter.default
         n.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.refreshPlans() } }
         n.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.checkCar() } }
@@ -191,7 +191,7 @@ final class AppModel: NSObject, ObservableObject {
 
     // MARK: الليل، الاختصارات، المواعيد، التذكير
 
-    private func tick() {
+    private func nightTick() {
         let n = Sun.isNight(Date(), at: here ?? Coord(29.37, 47.98))
         if n != night { night = n; applyDim() }
     }
