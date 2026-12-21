@@ -1,0 +1,60 @@
+2026-12-21 07:25:30.016 A  CarPlayTemplateUIHost[13067:a82d] (RunningBoardServices) observedProcessStatesDidChange
+2026-12-21 07:25:30.016 Df CarPlayTemplateUIHost[13067:a82d] [com.apple.runningboard:monitor] Received state update for 13069 (app<com.apple.MobileSMS((null))>, running-active-NotVisible
+2026-12-21 07:25:30.020 Df CarPlay[7854:9153] [com.apple.runningboard:monitor] Received state update for 13067 (app<com.apple.CarPlayTemplateUIHost((null))>, running-active-Visible
+2026-12-21 07:25:30.402 A  CarPlayTemplateUIHost[13067:a82d] (RunningBoardServices) observedProcessStatesDidChange
+2026-12-21 07:25:30.402 Df CarPlayTemplateUIHost[13067:a82d] [com.apple.runningboard:monitor] Received state update for 13069 (app<com.apple.MobileSMS((null))>, running-active-NotVisible
+2026-12-21 07:25:30.457 Df CarPlayTemplateUIHost[13067:a82b] [com.apple.xpc:connection] [0x10a418500] activating connection: mach=true listener=false peer=false name=com.apple.linkd.registry
+2026-12-21 07:25:30.469 Df CarPlayTemplateUIHost[13067:a82b] [com.apple.xpc:connection] [0x10a41a6c0] activating connection: mach=true listener=false peer=false name=com.apple.mediaremoted.xpc
+2026-12-21 07:25:30.471 Df CarPlayTemplateUIHost[13067:a82b] [com.apple.amp.mediaremote:MediaRemote] MediaRemote server initializing
+2026-12-21 07:25:30.472 Df CarPlayTemplateUIHost[13067:a82d] [com.apple.FrontBoard:ProcessScene] [0x10676fcc0:kCARTemplateUIAppWorkspaceIdentifier(FBSceneManager):Car[2-3]:com.apple.MobileSMS] Scene action [Logical Activate][0xfcfc] completed with success: 1
+2026-12-21 07:25:30.472 Df CarPlayTemplateUIHost[13067:a82d] [com.apple.FrontBoard:ProcessScene] [0x10676fcc0:kCARTemplateUIAppWorkspaceIdentifier(FBSceneManager):Car[2-3]:com.apple.MobileSMS] Scene action [Forward Event][0x78a6] completed with success: 1
+2026-12-21 07:25:30.473 Df CarPlayTemplateUIHost[13067:a82b] [com.apple.amp.mediaremote:MediaRemote] 1 clients have now registered for Now Playing Notifications
+2026-12-21 07:25:30.485 Df CarPlayTemplateUIHost[13067:a82b] [com.apple.carplayui:General] Beginning automatic mediaplayer response loading.
+2026-12-21 07:25:30.489 Df CarPlayTemplateUIHost[13067:a82c] [com.apple.amp.mediaplayer:Middleware] RRC <MPCPlayerRequest: 0x106556f80 label=(null) playerPath=<MPCPlayerPath: local active>>: Needs reload [request changed]
+2026-12-21 07:25:30.490 Df CarPlayTemplateUIHost[13067:a82b] [com.apple.amp.mediaplayer:Middleware] RRC <MPCPlayerRequest: 0x106556f80 label=(null) playerPath=<MPCPlayerPath: local active>>: Starting automatic reloading
+2026-12-21 07:25:30.493 A  CarPlayTemplateUIHost[13067:a82b] (TCC) TCCAccessRequest() IPC
+2026-12-21 07:25:30.493 Df CarPlayTemplateUIHost[13067:a82b] [com.apple.xpc:connection] [0x10a418640] activating connection: mach=true listener=false peer=false name=com.apple.tccd
+2026-12-21 07:25:30.503 Df CarPlayTemplateUIHost[13067:a82b] [com.apple.xpc:connection] [0x10a418640] invalidated after the last release of the connection object
+2026-12-21 07:25:30.504 A  CarPlayTemplateUIHost[13067:a82b] (TCC) TCCAccessRequest() IPC
+2026-12-21 07:25:30.505 A  CarPlayTemplateUIHost[13067:a82b] (TCC) TCCAccessRequest() IPC
+2026-12-21 07:25:30.505 A  CarPlayTemplateUIHost[13067:a82b] (TCC) TCCAccessRequest() IPC
+2026-12-21 07:25:30.505 A  CarPlayTemplateUIHost[13067:a82b] (TCC) TCCAccessRequest() IPC
+2026-12-21 07:25:30.510 Df CarPlayTemplateUIHost[13067:a82b] [com.apple.carplayui:General] Registered observer 0x10648e3a0 with artwork size 260 (requested 200) scale 2
+2026-12-21 07:25:30.515 Df CarPlayTemplateUIHost[13067:a82c] [com.apple.amp.mediaremote:MediaRemote] 2 clients have now registered for Now Playing Notifications
+2026-12-21 07:25:30.525 Df CarPlayTemplateUIHost[13067:a82b] [com.apple.xpc:connection] [0x106611380] activating connection: mach=false listener=false peer=true name=com.apple.xpc.anonymous.0x10a418f00.peer[13069].0x106611380
+2026-12-21 07:25:30.525 Df CarPlayTemplateUIHost[13067:a822] [com.apple.CarPlayApp:TemplateUIHostApp] Not installing presentation view for scene <FBScene: 0x10655c800; kCARTemplateUIAppWorkspaceIdentifier(FBSceneManager):Car[2-3]:com.apple.MobileSMS>
+2026-12-21 07:25:30.532 Df CarPlayTemplateUIHost[13067:a82c] [com.apple.amp.mediaremote:MediaRemote] Added PlayerPathInvalidationHandler 0x10a574240 for 〖 􁊸 LOCL ❯ 􁐜 ❯ 􀭉 〗
+2026-12-21 07:25:30.533 Df CarPlayTemplateUIHost[13067:a82c] [com.apple.amp.mediaremote:rr] Request: resolvePlayerPath<025CF26B-E0B4-4873-A758-3C2E11380CFA> for 〖 􁊸 LOCL ❯ 􁐜 ❯ 􀭉 〗
+2026-12-21 07:25:30.534 Df CarPlayTemplateUIHost[13067:a82c] [com.apple.amp.mediaremote:rr] Response: resolvePlayerPath<025CF26B-E0B4-4873-A758-3C2E11380CFA> returned <〖 􁊸 LOCL ❯ 􁐜 ❯ 􀭉 〗> for 〖 􁊸 LOCL ❯ 􁐜 ❯ 􀭉 〗 in 0.0017 seconds
+2026-12-21 07:25:30.539 Df CarPlayTemplateUIHost[13067:a82d] [com.apple.amp.mediaremote:MediaRemote] 3 clients have now registered for Now Playing Notifications
+2026-12-21 07:25:30.549 Df CarPlayTemplateUIHost[13067:a822] [com.apple.carplayui:General] Received MPRequestResponseController response without any available now playing item.
+2026-12-21 07:25:31.043 Df CarPlayTemplateUIHost[13067:a82e] [com.apple.FrontBoard:ProcessWorkspace] [app<com.apple.MobileSMS>:13069] Dropping launch assertion.
+2026-12-21 07:25:31.119 Df CarPlayTemplateUIHost[13067:a82d] [com.apple.FrontBoard:ProcessScene] [0x10676fcc0:kCARTemplateUIAppWorkspaceIdentifier(FBSceneManager):Car[2-3]:com.apple.MobileSMS] Scene action [Logical Activate][0xea0a] completed with success: 1
+2026-12-21 07:25:31.125 Df CarPlayTemplateUIHost[13067:a822] [com.apple.KeyboardArbiter:Client] RX sceneBecameFocused:(null)
+2026-12-21 07:25:31.127 Df CarPlayTemplateUIHost[13067:a822] [com.apple.FrontBoard:Scene] [kCARTemplateUIAppWorkspaceIdentifier(FBSceneManager):Car[2-3]:com.apple.MobileSMS] scene content state changed: ready
+2026-12-21 07:25:31.127 Df CarPlay[7854:9872] [com.apple.runningboard:monitor] Received state update for 13067 (app<com.apple.CarPlayTemplateUIHost((null))>, running-active-Visible
+2026-12-21 07:25:31.129 Df CarPlayTemplateUIHost[13067:a82e] [com.apple.CoreAnalytics:client] No XPC connection in Simulator
+2026-12-21 07:25:31.139 Df CarPlayTemplateUIHost[13067:a822] [com.apple.carplaysupport:General] Received a list template <CPListTemplate: 0x10676e340> <identifier: 77EF5F6B-89E5-473F-A691-6C7BB3B8F1EA, userInfo: (null), tabTitle: (null), tabImage: (null), showsTabBadge: 0> with 1 sections and 2 items
+2026-12-21 07:25:31.139 Df CarPlayTemplateUIHost[13067:a822] [com.apple.carplayui:General] Registered observer 0x1065e9900 with artwork size 260 (requested 200) scale 2
+2026-12-21 07:25:31.157 Df CarPlayTemplateUIHost[13067:a822] [com.apple.carplaysupport:General] Client needs visibility view, installing for pid: 13069
+2026-12-21 07:25:31.160 Df CarPlayTemplateUIHost[13067:a822] [com.apple.carplaysupport:General] <CPSListTemplateViewController: 0x1065e9900>: Updating leading bar buttons: (
+2026-12-21 07:25:31.162 A  CarPlayTemplateUIHost[13067:a82e] (RunningBoardServices) observedProcessStatesDidChange
+2026-12-21 07:25:31.162 Df CarPlayTemplateUIHost[13067:a82e] [com.apple.runningboard:monitor] Received state update for 13069 (app<com.apple.MobileSMS((null))>, running-active-NotVisible
+2026-12-21 07:25:31.163 Df CarPlay[7854:9872] [com.apple.runningboard:monitor] Received state update for 13067 (app<com.apple.CarPlayTemplateUIHost((null))>, running-active-Visible
+2026-12-21 07:25:31.193 Df CarPlayTemplateUIHost[13067:a822] [com.apple.carplaysupport:General] <CPSListTemplateViewController: 0x1065e9900>: Updating trailing bar buttons: (
+    "<CPSModernBarButtonItem: 0x10a478500> image=<UIImage:0x1065572a0 symbol(system: square.and.pencil) {21.5, 21.5} baseline=3.5,contentInsets={1.5, 3, 1.5, 0},alignmentRectInsets={2, 0, -0.5, 0} renderingMode=automatic(template)>"
+2026-12-21 07:25:31.213 Df CarPlayTemplateUIHost[13067:a822] [com.apple.carplaysupport:General] Will show navigation item <CPSListTemplateViewController: 0x1065e9900> animated 0
+2026-12-21 07:25:31.248 E  CarPlayTemplateUIHost[13067:a822] [com.apple.coreui:framework] CoreUI: CUIThemeStore: No theme registered with id=0
+2026-12-21 07:25:31.249 F  CarPlayTemplateUIHost[13067:a822] [com.apple.coreui:framework] CoreUI: CUIThemeStore: No theme registered with id=0
+2026-12-21 07:25:31.249 A  CarPlayTemplateUIHost[13067:a822] (libsystem_trace.dylib) Activity for state dumps
+2026-12-21 07:25:31.268 A  CarPlayTemplateUIHost[13067:a82f] (RunningBoardServices) observedProcessStatesDidChange
+2026-12-21 07:25:31.268 Df CarPlayTemplateUIHost[13067:a82f] [com.apple.runningboard:monitor] Received state update for 13069 (app<com.apple.MobileSMS((null))>, running-active-NotVisible
+2026-12-21 07:25:31.299 A  CarPlayTemplateUIHost[13067:a822] (CoreFoundation) Updating Key-Value Observers Of Preferences
+2026-12-21 07:25:31.377 Df CarPlayTemplateUIHost[13067:a822] [com.apple.carplaysupport:General] Did show navigation item <CPSListTemplateViewController: 0x1065e9900> animated 0
+2026-12-21 07:25:31.499 Df CarPlayTemplateUIHost[13067:a822] [com.apple.xpc:connection] [0x11401ea80] activating connection: mach=true listener=false peer=false name=com.apple.IOSurface.Remote
+2026-12-21 07:25:31.502 E  CarPlayTemplateUIHost[13067:a822] [com.apple.UIKit:Assert] Accessing the focus system through UIScreen is no longer supported. This will crash in a future update.
+2026-12-21 07:25:31.506 Df CarPlayTemplateUIHost[13067:a822] [com.apple.UIKit:KeyWindow] Key window API is scene-level: YES
+2026-12-21 07:25:31.512 Df CarPlayTemplateUIHost[13067:a822] [com.apple.carplaysupport:General] <CPSListTemplateViewController: 0x1065e9900>: Updating trailing bar buttons: (
+    "<CPSModernBarButtonItem: 0x10a47ad00> image=<UIImage:0x10a695680 symbol(system: square.and.pencil) {21.5, 21.5} baseline=3.5,contentInsets={1.5, 3, 1.5, 0},alignmentRectInsets={2, 0, -0.5, 0} renderingMode=automatic(template)>"
+2026-12-21 07:25:31.513 Df CarPlayTemplateUIHost[13067:a822] [com.apple.carplaysupport:General] Received update for list template <CPListTemplate: 0x1067786c0> <identifier: 77EF5F6B-89E5-473F-A691-6C7BB3B8F1EA, userInfo: (null), tabTitle: (null), tabImage: (null), showsTabBadge: 0>
+2026-12-21 07:25:31.845 Df CarPlayTemplateUIHost[13067:a822] [com.apple.coreanimation:WindowServer] CADisplayLink: new link for external display id 2

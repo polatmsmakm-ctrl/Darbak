@@ -1,0 +1,40 @@
+2026-12-21 07:25:12.884 Df Darbak[12923:a5ba] [com.apple.carplayframework:General] Application declares maps entitlement.
+2026-12-21 07:25:12.884 Df Darbak[12923:a5ba] [com.apple.carplayframework:General] Creating template: <CPMapTemplate: 0x106f5e220> <identifier: 04CDB78E-3374-4096-819C-E23F1D0D2FAC, userInfo: (null), tabTitle: (null), tabImage: (null), showsTabBadge: 0>; presentation style: 1; animated: NO
+2026-12-21 07:25:12.886 Df Darbak[12923:a5ba] [com.apple.carplayframework:General] Template did push, stack count: 1
+2026-12-21 07:25:12.891 Df Darbak[12923:a5ba] [com.apple.carplayframework:General] <CPMapTemplate: 0x106f5e220> <identifier: 04CDB78E-3374-4096-819C-E23F1D0D2FAC, userInfo: (null), tabTitle: (null), tabImage: (null), showsTabBadge: 0>: New leading bar buttons: (
+2026-12-21 07:25:12.891 Df Darbak[12923:a5ba] [com.apple.carplayframework:General] <CPMapTemplate: 0x106f5e220> <identifier: 04CDB78E-3374-4096-819C-E23F1D0D2FAC, userInfo: (null), tabTitle: (null), tabImage: (null), showsTabBadge: 0>: New trailing bar buttons: (
+2026-12-21 07:25:12.987 Df Darbak[12923:a5ba] [com.apple.carplayframework:General] Fetched interface controller image sizes.
+2026-12-21 07:25:13.005 Df Darbak[12923:a5da] (CoreFoundation) *** Terminating app due to uncaught exception 'NSInternalInconsistencyException', reason: 'Monitor name is not valid'
+	0   CoreFoundation                      0x00000001804c3dec __exceptionPreprocess + 172
+	1   libobjc.A.dylib                     0x0000000180063438 objc_exception_throw + 72
+2026-12-21 07:25:14.483 Df Darbak[12990:a710] [com.apple.BoardServices:XPCErrors] [C:2] Alloc 12952:FBWorkspace-com.apple.CarPlayTemplateUIHost
+2026-12-21 07:25:14.483 Df Darbak[12990:a710] [com.apple.FrontBoard:Common] FBSWorkspace registering source: 12952:FBWorkspace-com.apple.CarPlayTemplateUIHost
+2026-12-21 07:25:14.484 Df Darbak[12990:a710] [com.apple.FrontBoard:Common] FBSWorkspace connected to endpoint : <BSServiceConnectionEndpoint: 0x103150980; target: 12952:FBWorkspace-com.apple.CarPlayTemplateUIHost; service: com.apple.frontboard.workspace-service>
+2026-12-21 07:25:14.487 Df Darbak[12990:a710] [com.apple.FrontBoard:Common] <FBSWorkspaceScenesClient:0x103118c80 12952:FBWorkspace-com.apple.CarPlayTemplateUIHost> attempting immediate handshake from activate
+2026-12-21 07:25:14.488 Df Darbak[12990:a710] [com.apple.FrontBoard:Common] <FBSWorkspaceScenesClient:0x103118c80 12952:FBWorkspace-com.apple.CarPlayTemplateUIHost> sent handshake
+2026-12-21 07:25:14.493 Df Darbak[12990:a72a] [com.apple.FrontBoard:SceneExtension] Realizing settings extension _UISceneCarPlaySessionSettings on FBSSceneSettings
+2026-12-21 07:25:14.555 Df Darbak[12990:a72b] [com.apple.CarPlayDisplayUtils:DisplayScaling] Physical size is zero, applying default size Result((0.0, 0.0)) = PointSize((0.0, 0.0))/CROptimalPointsPerMM(0.376648)
+2026-12-21 07:25:14.574 Df Darbak[12990:a710] [com.apple.CarPlayDisplayUtils:DisplayScaling] Physical size is zero, applying default size Result((0.0, 0.0)) = PointSize((0.0, 0.0))/CROptimalPointsPerMM(0.376648)
+2026-12-21 07:25:14.696 Df Darbak[12990:a710] [com.apple.carplayframework:General] Template scene content style updated to dark
+2026-12-21 07:25:14.696 Df Darbak[12990:a710] [com.apple.carplayframework:General] Template app scene updated to unrestricted frame rate
+2026-12-21 07:25:14.697 Df Darbak[12990:a710] [com.apple.UIKit:EventDeferring] [0x1032367d0] Initialized with scene: <CPTemplateApplicationScene: 0x1032c4f00>; behavior: <_UIEventDeferringBehavior_CarPlay: 0x1033b2ae0>; availableForProcess: 1, systemShellManagesKeyboardFocus: 0
+2026-12-21 07:25:14.698 Df Darbak[12990:a710] [com.apple.carplayframework:General] Application declares maps entitlement.
+2026-12-21 07:25:14.710 Df Darbak[12990:a710] [com.apple.carplayframework:General] Application declares maps entitlement.
+2026-12-21 07:25:14.710 Df Darbak[12990:a710] [com.apple.carplayframework:General] Connecting to listener endpoint for scene identifier: Car[2-3]:com.rashid.darbak
+2026-12-21 07:25:14.711 Df Darbak[12990:a710] [com.apple.carplayframework:General] Scene will connect observer fired
+2026-12-21 07:25:14.711 Df Darbak[12990:a710] [com.apple.carplayframework:General] Attempting to deliver interface controller...
+2026-12-21 07:25:14.711 Df Darbak[12990:a710] [com.apple.carplayframework:General] App ready to receive interface controller
+2026-12-21 07:25:14.711 Df Darbak[12990:a710] [com.apple.carplayframework:General] App supports CPTemplateApplicationScene method with window
+2026-12-21 07:25:14.746 Df Darbak[12990:a710] [com.apple.carplayframework:General] <CPMapTemplate: 0x10335a300> <identifier: 158B69C7-5D1E-4886-9297-9C19C56185B7, userInfo: (null), tabTitle: (null), tabImage: (null), showsTabBadge: 0>: Set automatically hides navigation bar: 1
+2026-12-21 07:25:14.752 Df Darbak[12990:a710] [com.apple.carplayframework:General] <CPMapTemplate: 0x10335a300> <identifier: 158B69C7-5D1E-4886-9297-9C19C56185B7, userInfo: (null), tabTitle: (null), tabImage: (null), showsTabBadge: 0>: New leading bar buttons: (
+2026-12-21 07:25:14.752 Df Darbak[12990:a710] [com.apple.carplayframework:General] <CPMapTemplate: 0x10335a300> <identifier: 158B69C7-5D1E-4886-9297-9C19C56185B7, userInfo: (null), tabTitle: (null), tabImage: (null), showsTabBadge: 0>: New trailing bar buttons: (
+2026-12-21 07:25:14.752 Df Darbak[12990:a710] [com.apple.carplayframework:General] Setting root template <CPMapTemplate: 0x10335a300> <identifier: 158B69C7-5D1E-4886-9297-9C19C56185B7, userInfo: (null), tabTitle: (null), tabImage: (null), showsTabBadge: 0> animated 0
+2026-12-21 07:25:14.752 Df Darbak[12990:a710] [com.apple.carplayframework:General] Application declares maps entitlement.
+2026-12-21 07:25:14.752 Df Darbak[12990:a710] [com.apple.carplayframework:General] Creating template: <CPMapTemplate: 0x10335a300> <identifier: 158B69C7-5D1E-4886-9297-9C19C56185B7, userInfo: (null), tabTitle: (null), tabImage: (null), showsTabBadge: 0>; presentation style: 1; animated: NO
+2026-12-21 07:25:14.754 Df Darbak[12990:a710] [com.apple.carplayframework:General] Template did push, stack count: 1
+2026-12-21 07:25:14.760 Df Darbak[12990:a710] [com.apple.carplayframework:General] <CPMapTemplate: 0x10335a300> <identifier: 158B69C7-5D1E-4886-9297-9C19C56185B7, userInfo: (null), tabTitle: (null), tabImage: (null), showsTabBadge: 0>: New leading bar buttons: (
+2026-12-21 07:25:14.761 Df Darbak[12990:a710] [com.apple.carplayframework:General] <CPMapTemplate: 0x10335a300> <identifier: 158B69C7-5D1E-4886-9297-9C19C56185B7, userInfo: (null), tabTitle: (null), tabImage: (null), showsTabBadge: 0>: New trailing bar buttons: (
+2026-12-21 07:25:14.863 Df Darbak[12990:a710] [com.apple.carplayframework:General] Fetched interface controller image sizes.
+2026-12-21 07:25:14.883 Df Darbak[12990:a72b] (CoreFoundation) *** Terminating app due to uncaught exception 'NSInternalInconsistencyException', reason: 'Monitor name is not valid'
+	0   CoreFoundation                      0x00000001804c3dec __exceptionPreprocess + 172
+	1   libobjc.A.dylib                     0x0000000180063438 objc_exception_throw + 72

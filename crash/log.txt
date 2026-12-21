@@ -1,0 +1,19 @@
+2026-12-21 07:21:55.686 Df Darbak[6753:6493] [com.apple.BoardServices:XPCErrors] [C:1] Alloc com.apple.frontboard.systemappservices
+2026-12-21 07:21:55.800 Df Darbak[6753:6465] [com.apple.dt.xctest:Default] Registering for test daemon availability notify post.
+2026-12-21 07:21:55.801 Df Darbak[6753:6465] [com.apple.dt.xctest:Default] notify_get_state check indicated test daemon not ready.
+2026-12-21 07:21:55.801 Df Darbak[6753:6465] [com.apple.dt.xctest:Default] notify_get_state check indicated test daemon not ready.
+2026-12-21 07:21:55.801 Df Darbak[6753:6465] [com.apple.dt.xctest:Default] notify_get_state check indicated test daemon not ready.
+2026-12-21 07:21:56.033 Df Darbak[6753:6465] [com.apple.BoardServices:XPCErrors] [C:2] Alloc com.apple.backboard.hid-services.xpc
+2026-12-21 07:21:56.345 Df Darbak[6753:6465] [com.apple.FileURL:default] kExcludedFromBackupXattrName set on path: /Users/runner/Library/Developer/CoreSimulator/Devices/5BE88E82-DDE6-4997-8300-42700B0FD914/data/Containers/Data/Application/805738FF-35D0-44CC-8F53-E283C55366B0/Library/Application Support/com.rashid.darbak/.mapbox
+2026-12-21 07:21:56.788 Df Darbak[6753:6465] [com.apple.UIKit:KeyWindow] Setting default evaluation strategy for UIUserInterfaceIdiomPhone to LastOneWins
+2026-12-21 07:21:56.789 Df Darbak[6753:6465] [com.apple.UIKit:KeyWindow] Setting default evaluation strategy for UIUserInterfaceIdiomPhone to SystemShellManaged
+2026-12-21 07:21:58.217 Df Darbak[6753:6465] [com.apple.UIKit:_UIVisualStyleRegistry] Note: no default visual style class registered as fallback for stylable class UIActivityIndicatorView
+2026-12-21 07:21:58.217 Df Darbak[6753:6465] [com.apple.UIKit:_UIVisualStyleRegistry] Note: no default visual style class registered as fallback for stylable class UIActivityIndicatorView
+2026-12-21 07:21:58.221 Df Darbak[6753:6465] [PrototypeTools:domain] Not observing PTDefaults on customer install.
+2026-12-21 07:21:58.365 Df Darbak[6753:6465] [com.apple.BoardServices:XPCErrors] [C:3] Alloc com.apple.sessionservices
+2026-12-21 07:21:58.672 Df Darbak[6753:6465] [com.apple.network:activity] Create activity from XPC object <nw_activity 50:1 [A34C1FA0-FFDF-49BD-9A82-77DD7586C330] (reporting strategy default)>
+2026-12-21 07:21:58.672 Df Darbak[6753:6465] [com.apple.network:activity] Create activity from XPC object <nw_activity 50:2 [291EBA03-B484-4B4F-9C52-B2C625070E5E] (reporting strategy default)>
+2026-12-21 07:21:58.672 Df Darbak[6753:6465] [com.apple.network:activity] Set activity <nw_activity 50:1 [A34C1FA0-FFDF-49BD-9A82-77DD7586C330] (reporting strategy default)> as the global parent
+2026-12-21 07:21:59.036 Df Darbak[6753:649e] (CoreFoundation) *** Terminating app due to uncaught exception 'NSInternalInconsistencyException', reason: 'Monitor name is not valid'
+	0   CoreFoundation                      0x00000001804c3dec __exceptionPreprocess + 172
+	1   libobjc.A.dylib                     0x0000000180063438 objc_exception_throw + 72
