@@ -171,10 +171,20 @@ struct PlaceReminder: Codable, Identifiable, Equatable {
 actor Reminders {
     static let shared = Reminders()
     private var monitor: CLMonitor?
+    private var running = false
+
+    /// يبدأ المراقبة مرة وحدة، وبس إذا فيه تذكيرات
+    func start(_ list: [PlaceReminder]) async {
+        guard !list.isEmpty || monitor != nil else { return }
+        await sync(list)
+        guard !running else { return }
+        running = true
+        Task { await self.run() }
+    }
 
     private func get() async -> CLMonitor {
         if let m = monitor { return m }
-        let m = await CLMonitor("darbak-reminders")
+        let m = await CLMonitor("DarbakReminders")
         monitor = m
         return m
     }

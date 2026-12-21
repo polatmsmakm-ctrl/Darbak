@@ -6,10 +6,7 @@ struct DarbakApp: App {
 
     init() {
         // التذكير بالأماكن يشتغل حتى لو النظام فتح التطبيق بالخلفية
-        Task {
-            await Reminders.shared.sync(Reminders.load())
-            await Reminders.shared.run()
-        }
+        Task { await Reminders.shared.start(Reminders.load()) }
     }
 
     var body: some Scene {

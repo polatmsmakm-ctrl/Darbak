@@ -278,7 +278,7 @@ final class AppModel: NSObject, ObservableObject {
         reminders.removeAll { $0.id == r.id }
         reminders.append(r)
         saveList(reminders, "reminders")
-        await Reminders.shared.sync(reminders)
+        await Reminders.shared.start(reminders)
         flash("بذكرك لما تقرب من \(r.name)")
     }
 
@@ -286,7 +286,7 @@ final class AppModel: NSObject, ObservableObject {
         reminders.removeAll { $0.id == r.id }
         saveList(reminders, "reminders")
         let l = reminders
-        Task { await Reminders.shared.sync(l) }
+        Task { await Reminders.shared.start(l) }
     }
 
     /// يبدأ مشاركة المكان ويرجع الرابط
