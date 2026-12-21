@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["tools/build_data.py", "tools/merge_places.py", "tools/common_names.json", ".github/workflows/data.yml"]
+    paths: ["tools/build_data.py", "tools/merge_places.py", "tools/common_names.json", "tools/extra_places.tsv", ".github/workflows/data.yml"]
 permissions:
   contents: write
 jobs:

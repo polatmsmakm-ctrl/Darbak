@@ -487,6 +487,13 @@ def main(src, out, clip=True, overture=None, atp=None):
         (la, lo), en = v[len(v) // 2]
         places.append((nm, en, "street", la, lo, "", ("", "", "")))
 
+    here = os.path.dirname(os.path.abspath(__file__))
+    for line in open(os.path.join(here, "extra_places.tsv"), encoding="utf-8"):
+        f = line.rstrip("\n").split("\t")
+        if len(f) >= 5 and not line.startswith("#"):
+            f += [""] * (8 - len(f))
+            places.append((f[0], f[1], f[2], float(f[3]), float(f[4]), "", (f[5], f[6], f[7])))
+            stats["manual_places"] += 1
     base = [(p[0], p[1], p[2], p[3], p[4], (1 if p[2] != "parking" else 0) if p[5] == "auto" else 9 if p[2] in ("mall", "hospital", "airport", "coop") else 6, p[6]) for p in places]
     if overture:
         extra = [r for r in mp.load(overture, stats) if border.contains(r[3], r[4])]
