@@ -43,6 +43,10 @@ shot 25-trip 75 DARBAK_DEMO=trip "DARBAK_FROM=$J" "DARBAK_STOP=جمعية الس
 cp "$(xcrun simctl get_app_container $ID $APP data)/Documents/nav.log" "$OUT/trip.log"; cat "$OUT/trip.log"
 shot 26-limits 16 DARBAK_DEMO=zoom "DARBAK_TO=29.2885, 48.0730" DARBAK_ZOOM=14.3
 shot 27-report 14 DARBAK_DEMO=home DARBAK_SHEET=report
+shot 40-practice 18 DARBAK_DEMO=route "DARBAK_FROM=$A" "DARBAK_TO=$B" DARBAK_SHEET=practice
+shot 41-depart 14 DARBAK_DEMO=place "DARBAK_TO=السالمية" DARBAK_SHEET=depart
+shot 42-share 20 DARBAK_DEMO=nav "DARBAK_FROM=$A" "DARBAK_TO=$B" DARBAK_AT=1000 DARBAK_SHEET=share
+shot 43-lanes 18 DARBAK_DEMO=nav "DARBAK_FROM=$A" "DARBAK_TO=$B" DARBAK_AT=9700
 shot 30-radar-settings 14 DARBAK_DEMO=home DARBAK_SHEET=radar
 shot 31-stats 14 DARBAK_DEMO=stats DARBAK_SHEET=trips
 shot 32-hud 22 DARBAK_DEMO=nav "DARBAK_FROM=$A" "DARBAK_TO=$B" DARBAK_AT=2030 DARBAK_HUD=1
