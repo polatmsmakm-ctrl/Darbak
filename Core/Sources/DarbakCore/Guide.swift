@@ -15,6 +15,38 @@ public struct Branch: Sendable {
 public struct Lane: Sendable, Equatable {
     public let directions: [String]
     public let isOurs: Bool
+    public init(directions: [String], isOurs: Bool) { self.directions = directions; self.isOurs = isOurs }
+
+    /// الحارات من عددها إذا ما فيه أسهم مرسومة بالخريطة: كم حارة داخلة، وكم حارة لكل فرع (من اليسار)
+    /// counts 0 = ما ندري. يرجع فاضي إذا ما نقدر نحكم
+    public static func infer(incoming n: Int, counts: [Int], angles: [Double], ramps: [Bool], ours: Int) -> [Lane] {
+        guard n >= 2, n <= 8, counts.count >= 2, counts.indices.contains(ours) else { return [] }
+        var c = counts.enumerated().map { i, v in v > 0 ? v : (ramps[i] ? 1 : 0) }
+        // الفرع الرئيسي اللي ما نعرف عدده ياخذ الباقي
+        for i in c.indices where c[i] == 0 { c[i] = max(1, n - c.reduce(0, +)) }
+        let total = c.reduce(0, +)
+        var ranges: [Range<Int>] = []
+        if total <= n {
+            // الزايد يروح للفرع الرئيسي (مو منحدر، وأكثر حارات)
+            let main = c.indices.max { (ramps[$0] ? 0 : 100) + c[$0] < (ramps[$1] ? 0 : 100) + c[$1] }!
+            c[main] += n - total
+            var s = 0
+            for v in c { ranges.append(s..<(s + v)); s += v }
+        } else {
+            // حارات مشتركة: الأول من اليسار، والأخير من اليمين، واللي بالنص بالوسط
+            for (i, v) in c.enumerated() {
+                let w = min(v, n - 1)
+                if i == 0 { ranges.append(0..<w) } else if i == c.count - 1 { ranges.append((n - w)..<n) }
+                else { let m = max(0, min(n - w, (n - w) / 2)); ranges.append(m..<(m + w)) }
+            }
+        }
+        func dir(_ i: Int) -> String { angles[i] < -12 ? "slight_left" : (angles[i] > 12 ? "slight_right" : "through") }
+        let lanes = (0..<n).map { k -> Lane in
+            let hit = ranges.indices.filter { ranges[$0].contains(k) }
+            return Lane(directions: hit.isEmpty ? ["through"] : hit.map(dir), isOurs: hit.contains(ours))
+        }
+        return lanes.contains(where: \.isOurs) && lanes.contains(where: { !$0.isOurs }) ? lanes : []
+    }
 }
 
 public struct Maneuver: Sendable {
@@ -154,6 +186,7 @@ struct Guide {
         if confusing {
             let shown = br.enumerated().filter { k, x in k == me || (abs(x.angle) <= 75 && abs(x.angle - ang) <= 90) }.map(\.element)
             let idx = shown.firstIndex { $0.d == b }!
+            let outs = shown.map { ($0.d, $0.angle) }
             let branches = shown.map { x in
                 Branch(points: x.pts, angle: x.angle, isOurs: x.d == b, isRamp: graph.has(x.d, F.link), label: label(x.d))
             }
@@ -161,11 +194,11 @@ struct Guide {
             let sameRoad = !graph.name(a).isEmpty && graph.name(a) == graph.name(b) && graph.cls[graph.edge(a)] == graph.cls[graph.edge(b)]
             let lesser = others.allSatisfy { graph.has($0.d, F.link) || graph.cls[graph.edge($0.d)] > graph.cls[graph.edge(b)] }
             let staysMain = !aLink && !bLink && abs(ang) < 25 && lesser || (!bLink && sameRoad && lesser && abs(ang) < 35)
-            if staysMain { return make(.keepStraight, r, i, at, branches, silent: true, next: i + 1, heading: heading) }
+            if staysMain { return make(.keepStraight, r, i, at, branches, silent: true, next: i + 1, heading: heading, outs: outs, ours: idx) }
             if bLink && !aLink && others.contains(where: { !graph.has($0.d, F.link) && abs($0.angle) < 30 }) && (idx == 0 || idx == shown.count - 1) {
-                return make(.exit(idx == 0 ? .left : .right), r, i, at, branches, silent: false, next: i + 1, heading: heading)
+                return make(.exit(idx == 0 ? .left : .right), r, i, at, branches, silent: false, next: i + 1, heading: heading, outs: outs, ours: idx)
             }
-            return make(.fork(index: idx, count: shown.count), r, i, at, branches, silent: false, next: i + 1, heading: heading)
+            return make(.fork(index: idx, count: shown.count), r, i, at, branches, silent: false, next: i + 1, heading: heading, outs: outs, ours: idx)
         }
 
         let m = abs(ang)
@@ -179,7 +212,7 @@ struct Guide {
         return make(.turn(side, sharp: m > 130, slight: m < 45), r, i, at, all, silent: false, next: i + 1, heading: heading)
     }
 
-    private func make(_ k: Maneuver.Kind, _ r: Route, _ i: Int, _ at: Double, _ br: [Branch], silent: Bool, next: Int, heading: Double? = nil) -> Maneuver {
+    private func make(_ k: Maneuver.Kind, _ r: Route, _ i: Int, _ at: Double, _ br: [Branch], silent: Bool, next: Int, heading: Double? = nil, outs: [(UInt32, Double)] = [], ours: Int = 0) -> Maneuver {
         let h = heading ?? r.bearing(at: at - 13, span: 26)
         let target = r.legs[min(next, r.legs.count - 1)]
         // هل الفرع يصعد جسر بعد المفرق مباشرة؟
@@ -211,7 +244,7 @@ struct Guide {
         case .uTurn: side = .left
         default: side = .straight
         }
-        return Maneuver(kind: k, at: at, coord: r.coord(at: at), heading: h, branches: br, lanes: lanes(r.legs[i], side, uTurn: k == .uTurn),
+        return Maneuver(kind: k, at: at, coord: r.coord(at: at), heading: h, branches: br, lanes: lanes(r.legs[i], side, uTurn: k == .uTurn, outs: outs, ours: ours),
                         silent: silent, climbsBridge: climbs, toward: toward, road: road)
     }
 
@@ -220,9 +253,19 @@ struct Guide {
         return t.isEmpty ? graph.name(d) : t
     }
 
-    private func lanes(_ d: UInt32, _ side: Side, uTurn: Bool) -> [Lane] {
+    /// حارات الاتجاه: two-way معناه العدد للاتجاهين
+    private func laneCount(_ d: UInt32) -> Int {
+        let n = Int(graph.lanes[graph.edge(d)])
+        return graph.has(d, F.fwd) && graph.has(d, F.bwd) ? n / 2 : n
+    }
+
+    private func lanes(_ d: UInt32, _ side: Side, uTurn: Bool, outs: [(UInt32, Double)] = [], ours: Int = 0) -> [Lane] {
         let s = graph.turnLanes(d)
-        guard s.contains("|") || s.contains(";") else { return [] }
+        guard s.contains("|") || s.contains(";") else {
+            guard outs.count >= 2 else { return [] }
+            return Lane.infer(incoming: laneCount(d), counts: outs.map { laneCount($0.0) }, angles: outs.map(\.1),
+                              ramps: outs.map { graph.has($0.0, F.link) }, ours: ours)
+        }
         let want: Set<String>
         switch side {
         case .left: want = uTurn ? ["reverse", "left"] : ["left", "slight_left", "sharp_left"]

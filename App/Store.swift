@@ -17,6 +17,14 @@ final class Prefs: ObservableObject {
     /// كم بالمية نزيد على السرعة عشان تطابق عداد السيارة (0 = الحقيقية)
     @Published var speedOffset: Int { didSet { d.set(speedOffset, forKey: "speedOffset") } }
     @Published var carAutoDrive: Bool { didSet { d.set(carAutoDrive, forKey: "carAutoDrive") } }
+    @Published var autoPark: Bool { didSet { d.set(autoPark, forKey: "autoPark") } }
+    @Published var nightDim: Bool { didSet { d.set(nightDim, forKey: "nightDim") } }
+    /// لون خط المسار والسهم، فاضي = الافتراضي
+    @Published var routeColor: String { didSet { d.set(routeColor, forKey: "routeColor") } }
+    @Published var puckColor: String { didSet { d.set(puckColor, forKey: "puckColor") } }
+    @Published var shareName: String { didSet { d.set(shareName, forKey: "shareName") } }
+    @Published var updateCheck: Bool { didSet { d.set(updateCheck, forKey: "updateCheck") } }
+    @Published var keepLog: Bool { didSet { d.set(keepLog, forKey: "keepLog") } }
     @Published var tones: Bool { didSet { d.set(tones, forKey: "tones") } }
     @Published var vibrate: Bool { didSet { d.set(vibrate, forKey: "vibrate") } }
     /// الزر الرئيسي: يطفي كل التنبيهات مرة وحدة
@@ -39,7 +47,7 @@ final class Prefs: ObservableObject {
     @Published var theme: Int { didSet { d.set(theme, forKey: "theme") } }
 
     init() {
-        d.register(defaults: ["lineWidth": 5.0, "showBranches": true, "voice": true, "junctionCard": true, "autoZoom": true, "alertRange": 1, "speedOffset": 0, "carAutoDrive": true, "radar": true, "averageMeter": true, "tripStats": true, "hudButton": true, "reportButton": true, "tones": true, "vibrate": true, "askStill": true, "liveActivity": true, "limitSigns": true, "speedMargin": 10, "theme": 0])
+        d.register(defaults: ["lineWidth": 5.0, "showBranches": true, "voice": true, "junctionCard": true, "autoZoom": true, "alertRange": 1, "autoPark": true, "nightDim": false, "routeColor": "", "puckColor": "", "shareName": "", "updateCheck": true, "keepLog": true, "speedOffset": 0, "carAutoDrive": true, "radar": true, "averageMeter": true, "tripStats": true, "hudButton": true, "reportButton": true, "tones": true, "vibrate": true, "askStill": true, "liveActivity": true, "limitSigns": true, "speedMargin": 10, "theme": 0])
         lineWidth = d.double(forKey: "lineWidth")
         showBranches = d.bool(forKey: "showBranches")
         voice = d.bool(forKey: "voice")
@@ -47,6 +55,13 @@ final class Prefs: ObservableObject {
         autoZoom = d.bool(forKey: "autoZoom")
         alertRange = d.integer(forKey: "alertRange")
         speedOffset = d.integer(forKey: "speedOffset")
+        autoPark = d.bool(forKey: "autoPark")
+        nightDim = d.bool(forKey: "nightDim")
+        routeColor = d.string(forKey: "routeColor") ?? ""
+        puckColor = d.string(forKey: "puckColor") ?? ""
+        shareName = d.string(forKey: "shareName") ?? ""
+        updateCheck = d.bool(forKey: "updateCheck")
+        keepLog = d.bool(forKey: "keepLog")
         carAutoDrive = d.bool(forKey: "carAutoDrive")
         tones = d.bool(forKey: "tones")
         vibrate = d.bool(forKey: "vibrate")

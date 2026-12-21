@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>دربك: وين وصل؟</title>
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+  html,body{margin:0;height:100%;font-family:-apple-system,"SF Arabic","Segoe UI",Tahoma,sans-serif;background:#0f2645}
+  #map{position:absolute;inset:0}
+  #card{position:absolute;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));background:#fff;border-radius:18px;padding:14px 16px;box-shadow:0 4px 20px rgba(0,0,0,.25)}
+  #card h1{font-size:18px;margin:0 0 4px}
+  #card p{margin:2px 0;color:#444;font-size:15px}
+  #eta{font-size:26px;font-weight:700;color:#1f6fd6}
+  .muted{color:#888!important;font-size:13px!important}
+  .car{width:30px;height:30px}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="card"><h1 id="title">جاري الفتح…</h1><p id="eta"></p><p id="info"></p><p id="age" class="muted"></p></div>
+<script>
+const $ = id => document.getElementById(id);
+const q = new URLSearchParams(location.hash.slice(1));
+const topic = q.get("t"), k64 = q.get("k");
+const map = new maplibregl.Map({container: "map", center: [47.98, 29.33], zoom: 10, attributionControl: {compact: true},
+  style: {version: 8, sources: {osm: {type: "raster", tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], tileSize: 256,
+    attribution: "© OpenStreetMap contributors"}}, layers: [{id: "osm", type: "raster", source: "osm"}]}});
+let st = {name: "", dest: "", pos: null, route: null, eta: null, ts: 0, end: null}, follow = true, ready = false;
+map.on("dragstart", () => follow = false);
+
+const el = document.createElement("div");
+el.innerHTML = '<svg class="car" viewBox="0 0 44 44"><path d="M22 5 36 38 22 30 8 38Z" fill="#0d4599" stroke="#fff" stroke-width="5" stroke-linejoin="round" paint-order="stroke"/></svg>';
+const car = new maplibregl.Marker({element: el, rotationAlignment: "map"});
+const flag = new maplibregl.Marker({color: "#d62f3a"});
+
+function decodeLine(s) {
+  let i = 0, la = 0, lo = 0, out = [];
+  const next = () => { let r = 0, sh = 0, b; do { b = s.charCodeAt(i++) - 63; r |= (b & 31) << sh; sh += 5 } while (b >= 32); return r & 1 ? ~(r >> 1) : r >> 1 };
+  while (i < s.length) { la += next(); lo += next(); out.push([lo / 1e5, la / 1e5]) }
+  return out;
+}
+const b64 = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), c => c.charCodeAt(0));
+let key;
+async function open(msg) {
+  const box = b64(msg);
+  const plain = await crypto.subtle.decrypt({name: "AES-GCM", iv: box.slice(0, 12)}, key, box.slice(12));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+function apply(m) {
+  if (m.ts < st.ts) return;
+  if (m.kind === "start") { st.name = m.name; st.dest = m.dest; st.end = null }
+  if (m.kind === "pos") { st.pos = m; if (m.route) st.route = decodeLine(m.route); if (m.eta) st.eta = m.eta }
+  if (m.kind === "arrived" || m.kind === "stop") st.end = m.kind;
+  st.ts = m.ts;
+  draw();
+}
+function clock(t) { return new Date(t * 1000).toLocaleTimeString("ar-KW", {hour: "numeric", minute: "2-digit", numberingSystem: "latn"}) }
+function draw() {
+  const who = st.name || "صاحبك";
+  $("title").textContent = st.end === "arrived" ? `${who} وصل ${st.dest ? "إلى " + st.dest : ""}` : st.end === "stop" ? `${who} وقف المشاركة` : `${who} بالطريق${st.dest ? " إلى " + st.dest : ""}`;
+  $("eta").textContent = !st.end && st.eta ? `يوصل تقريباً ${clock(st.eta)}` : "";
+  const p = st.pos;
+  $("info").textContent = p && !st.end ? `${Math.round(p.v * 3.6)} كم/س` + (p.left ? ` · باقي ${p.left >= 1000 ? (p.left / 1000).toFixed(1) + " كم" : Math.round(p.left) + " م"}` : "") : "";
+  if (!ready || !p) return;
+  if (st.route) {
+    const g = {type: "Feature", geometry: {type: "LineString", coordinates: st.route}};
+    if (map.getSource("route")) map.getSource("route").setData(g);
+    else { map.addSource("route", {type: "geojson", data: g}); map.addLayer({id: "route", type: "line", source: "route", paint: {"line-color": "#1f6fd6", "line-width": 5}, layout: {"line-cap": "round"}}) }
+    flag.setLngLat(st.route[st.route.length - 1]).addTo(map);
+  }
+  car.setLngLat([p.lon, p.lat]).setRotation(p.h >= 0 ? p.h : 0).addTo(map);
+  if (follow) map.easeTo({center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 13), duration: 800});
+}
+setInterval(() => {
+  if (!st.ts) return;
+  const s = Math.round(Date.now() / 1000 - st.ts);
+  $("age").textContent = st.end ? "" : s < 60 ? `آخر تحديث قبل ${s} ثانية` : `آخر تحديث قبل ${Math.round(s / 60)} دقيقة`;
+}, 1000);
+map.on("load", () => { ready = true; draw() });
+(async () => {
+  if (!topic || !k64) { $("title").textContent = "الرابط ناقص"; return }
+  key = await crypto.subtle.importKey("raw", b64(k64), "AES-GCM", false, ["decrypt"]);
+  try {
+    const r = await fetch(`https://ntfy.sh/${topic}/json?poll=1&since=12h`);
+    for (const l of (await r.text()).split("\n")) { if (!l) continue; const j = JSON.parse(l); if (j.event === "message") try { apply(await open(j.message)) } catch (e) {} }
+  } catch (e) {}
+  if (!st.ts) $("title").textContent = "للحين ما وصل شي، استنى شوي";
+  const es = new EventSource(`https://ntfy.sh/${topic}/sse`);
+  es.onmessage = async e => { const j = JSON.parse(e.data); if (j.event === "message") try { apply(await open(j.message)) } catch (x) {} };
+})();
+</script>
+</body>
+</html>

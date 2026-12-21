@@ -1,3 +1,5 @@
+import UserNotifications
+import Combine
 import AVFoundation
 import CoreLocation
 import DarbakCore
@@ -11,7 +13,7 @@ final class AppModel: NSObject, ObservableObject {
 
     enum Phase: Equatable { case browse, preview, navigating, driving }
 
-    @Published private(set) var phase = Phase.browse
+    @Published private(set) var phase = Phase.browse { didSet { if phase != oldValue { applyDim() } } }
     @Published private(set) var loading = true
     @Published private(set) var busy = false
     @Published var selected: Place?
@@ -60,6 +62,29 @@ final class AppModel: NSObject, ObservableObject {
     private var tripPoint: (d: Double, at: Date, hazard: String?)?
     private let live = LiveDrive()
     private var speedFilter = SpeedFilter()
+    /// بعد المغرب
+    @Published private(set) var night = Sun.isNight()
+    /// نسخة جديدة موجودة
+    @Published var update: String?
+    @Published private(set) var plans: [DeparturePlan] = AppModel.loadList("plans")
+    @Published private(set) var reminders: [PlaceReminder] = Reminders.load()
+    @Published var openOnly = false
+    let share = LiveShare()
+    private var dimmed: CGFloat?
+    private var pendingAction: String?
+    private var driveFromCar = false
+    private var plansRefreshed = Date.distantPast
+    private var ticker: Timer?
+    private var prefsWatch: AnyCancellable?
+
+    var scheme: ColorScheme? {
+        switch prefs.theme {
+        case 1: return .light
+        case 2: return .dark
+        case 3: return night ? .dark : .light
+        default: return nil
+        }
+    }
     /// متصل بكاربلاي (أو سماعة سيارة)
     @Published private(set) var inCar = false
     /// السرعة اللي تنعرض: الحقيقية، أو معدّلة تطابق عداد السيارة
@@ -123,7 +148,19 @@ final class AppModel: NSObject, ObservableObject {
         map.showUser(true)
         #endif
         Task { await load() }
+        UNUserNotificationCenter.current().delegate = self
+        map.setColors(route: Palette.ui(prefs.routeColor), puck: Palette.ui(prefs.puckColor))
+        prefsWatch = prefs.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.objectWillChange.send()
+                self.map.setColors(route: Palette.ui(self.prefs.routeColor), puck: Palette.ui(self.prefs.puckColor))
+                self.applyDim()
+            }
+        }
+        ticker = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in Task { @MainActor in self?.tick() } }
         let n = NotificationCenter.default
+        n.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.refreshPlans() } }
         n.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.checkCar() } }
         n.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.checkCar() } }
     }
@@ -131,12 +168,133 @@ final class AppModel: NSObject, ObservableObject {
     /// ركبت السيارة واتصل كاربلاي: نبدأ السواقة الحرة عشان الرادار والسرعة يطلعون على شاشة السيارة
     func checkCar() {
         let car = AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .carAudio }
-        defer { inCar = car }
-        guard car, !inCar, prefs.carAutoDrive, phase == .browse, router != nil,
-              UIApplication.shared.applicationState == .active else { return }
-        trace("carplay connected")
-        startDriving()
+        let was = inCar
+        inCar = car
+        if car, !was, prefs.carAutoDrive, phase == .browse, router != nil, UIApplication.shared.applicationState == .active {
+            trace("carplay connected")
+            startDriving()
+            driveFromCar = phase == .driving
+        }
+        // نزلت من السيارة: نحفظ مكانها
+        if !car, was {
+            trace("carplay disconnected")
+            if prefs.autoPark, let l = location.last, Date().timeIntervalSince(l.timestamp) < 180, l.horizontalAccuracy < 80 {
+                let c = Coord(l.coordinate.latitude, l.coordinate.longitude)
+                saved.car = ParkedCar(coord: c, date: Date(), area: index?.areaName(near: c) ?? "")
+                if UIApplication.shared.applicationState == .active { flash("حفظنا مكان سيارتك") }
+                else { Notes.now("parked", "حفظنا مكان سيارتك", saved.car?.area ?? "") }
+            }
+            if driveFromCar, phase == .driving { stop() }
+            driveFromCar = false
+        }
     }
+
+    // MARK: الليل، الاختصارات، المواعيد، التذكير
+
+    private func tick() {
+        let n = Sun.isNight(Date(), at: here ?? Coord(29.37, 47.98))
+        if n != night { night = n; applyDim() }
+    }
+
+    private var screen: UIScreen? { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first }
+
+    /// بالليل وانت تسوق نخفف الإضاءة، ونرجعها لما توقف
+    private func applyDim() {
+        guard let scr = screen else { return }
+        let want = prefs.nightDim && night && (phase == .navigating || phase == .driving)
+        if want, dimmed == nil { dimmed = scr.brightness; scr.brightness = min(scr.brightness, 0.3) }
+        else if !want, let d = dimmed { scr.brightness = d; dimmed = nil }
+    }
+
+    /// من سيري، زر الأكشن، الودجت أو رابط darbak://
+    func run(_ action: String) {
+        guard router != nil else { pendingAction = action; return }
+        switch action {
+        case "home": go(saved.home, "البيت")
+        case "work": go(saved.work, "الدوام")
+        case "drive": if phase != .driving { if phase != .browse { stop() }; startDriving() }
+        case "car": if phase == .browse { if saved.car != nil { showCar() } else { flash("ما حفظت مكان سيارتك") } }
+        case "park": parkHere()
+        default: break
+        }
+    }
+
+    private func go(_ p: Place?, _ what: String) {
+        guard let p else { message = "حدد مكان \(what) من الإعدادات أول."; return }
+        if phase != .browse { stop() }
+        select(p, remember: false)
+        preview()
+        Task {
+            for _ in 0..<60 {
+                try? await Task.sleep(for: .milliseconds(150))
+                if phase == .preview, !legs.isEmpty, !busy { navigate(simulate: false); return }
+            }
+        }
+    }
+
+    func openURL(_ u: URL) {
+        guard u.scheme == "darbak" else { return }
+        run(u.host() ?? "")
+    }
+
+    static func loadList<T: Decodable>(_ key: String) -> [T] {
+        guard let d = UserDefaults.standard.data(forKey: key) else { return [] }
+        return (try? JSONDecoder().decode([T].self, from: d)) ?? []
+    }
+
+    private func saveList<T: Encodable>(_ v: [T], _ key: String) { UserDefaults.standard.set(try? JSONEncoder().encode(v), forKey: key) }
+
+    var myCoord: Coord? { here }
+
+    func savePlan(_ p: DeparturePlan) async {
+        _ = await Notes.allow()
+        let n = await Departures.refresh(p)
+        if let i = plans.firstIndex(where: { $0.id == n.id }) { plans[i] = n } else { plans.append(n) }
+        saveList(plans, "plans")
+        if n.minutes.isEmpty { message = "ما قدرت أحسب الطريق من خرائط أبل الحين. تأكد من النت وجرب مرة ثانية." }
+    }
+
+    func deletePlan(_ p: DeparturePlan) {
+        Departures.cancel(p)
+        plans.removeAll { $0.id == p.id }
+        saveList(plans, "plans")
+    }
+
+    func refreshPlans() {
+        guard !plans.isEmpty, Date().timeIntervalSince(plansRefreshed) > 20 * 60 else { return }
+        plansRefreshed = Date()
+        Task {
+            for p in plans {
+                let n = await Departures.refresh(p)
+                if let i = plans.firstIndex(where: { $0.id == n.id }) { plans[i] = n }
+            }
+            saveList(plans, "plans")
+        }
+    }
+
+    func addReminder(_ r: PlaceReminder) async {
+        _ = await Notes.allow()
+        location.askAlways()
+        reminders.removeAll { $0.id == r.id }
+        reminders.append(r)
+        saveList(reminders, "reminders")
+        await Reminders.shared.sync(reminders)
+        flash("بذكرك لما تقرب من \(r.name)")
+    }
+
+    func deleteReminder(_ r: PlaceReminder) {
+        reminders.removeAll { $0.id == r.id }
+        saveList(reminders, "reminders")
+        let l = reminders
+        Task { await Reminders.shared.sync(l) }
+    }
+
+    /// يبدأ مشاركة المكان ويرجع الرابط
+    func startShare() -> URL {
+        share.start(name: prefs.shareName, to: phase == .navigating ? (selected?.name ?? "") : "")
+    }
+
+    func stopShare() { share.stop(arrived: false) }
 
     private func load() async {
         let b = Bundle.main
@@ -152,6 +310,9 @@ final class AppModel: NSObject, ObservableObject {
         index = r.1
         hazards = r.2
         showHazards()
+        if let a = pendingAction { pendingAction = nil; run(a) }
+        refreshPlans()
+        if prefs.updateCheck { update = await Updates.check() }
         #if targetEnvironment(simulator)
         await demo()
         #endif
@@ -289,6 +450,9 @@ final class AppModel: NSObject, ObservableObject {
         let c = Coord(l.coordinate.latitude, l.coordinate.longitude)
         let v = speedFilter.update(t: l.timestamp.timeIntervalSince1970, at: c, accuracy: l.horizontalAccuracy, speed: l.speed, speedAccuracy: l.speedAccuracy)
         if !simulating { speed = v }
+        if !simulating, prefs.keepLog, phase == .navigating || phase == .driving {
+            trace(String(format: "fix %.6f,%.6f acc=%.0f gps=%.1f sacc=%.1f crs=%.0f", c.lat, c.lon, l.horizontalAccuracy, l.speed * 3.6, l.speedAccuracy * 3.6, l.course))
+        }
         if phase == .navigating, !simulating, !finished, let nav = navigator {
             let s = nav.update(c, speed: v, heading: l.course, accuracy: l.horizontalAccuracy)
             if s.offRoute { reroute(c, heading: v > 2 ? l.course : -1) } else { show(s, speed: v) }
@@ -606,6 +770,14 @@ final class AppModel: NSObject, ObservableObject {
             return
         }
         snap = s
+        if share.active, !simulating {
+            if s.arrived, phase == .navigating { share.stop(arrived: true) }
+            else if let c = location.last {
+                share.update(Coord(c.coordinate.latitude, c.coordinate.longitude), speed: v, heading: c.course,
+                             eta: phase == .navigating ? Date().addingTimeInterval(remainingTime) : nil,
+                             remaining: phase == .navigating ? remaining : nil, route: phase == .navigating ? route : nil, progress: s.progress)
+            }
+        }
         if abs(s.progress - shown) > 60 { shown = s.progress }
         fromD = shown
         // نتوقع موقع السيارة لين القراءة الجاية، عشان السهم ما يتأخر عند المفرق
@@ -701,6 +873,7 @@ final class AppModel: NSObject, ObservableObject {
 
     func stop() {
         hud = false
+        share.stop(arrived: finished)
         endDrive()
         link?.invalidate(); link = nil
         simTimer?.invalidate(); simTimer = nil
@@ -720,11 +893,10 @@ final class AppModel: NSObject, ObservableObject {
     }
 
     private func trace(_ s: String) {
-        #if targetEnvironment(simulator)
-        let u = URL.documentsDirectory.appending(path: "nav.log")
-        let l = String(format: "%@ d=%.0f v=%.0f ", Date().ISO8601Format(), snap?.progress ?? 0, speed) + s + "\n"
-        if let h = try? FileHandle(forWritingTo: u) { h.seekToEndOfFile(); h.write(Data(l.utf8)); try? h.close() } else { try? l.write(to: u, atomically: true, encoding: .utf8) }
+        #if !targetEnvironment(simulator)
+        guard prefs.keepLog else { return }
         #endif
+        DriveLog.write(String(format: "%@ d=%.0f v=%.0f ", Date().ISO8601Format(), snap?.progress ?? 0, speed) + s + "\n")
     }
 
     // MARK: للفحص بالمحاكي فقط
@@ -777,4 +949,20 @@ final class AppModel: NSObject, ObservableObject {
         if e["DARBAK_HUD"] == "1" { try? await Task.sleep(for: .seconds(2)); hud = true }
     }
     #endif
+}
+
+extension AppModel: UNUserNotificationCenterDelegate {
+    nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .sound] }
+
+    /// ضغط على تنبيه وقت الطلعة: نجهز الطريق
+    nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
+        let i = r.notification.request.content.userInfo
+        guard let la = i["lat"] as? Double, let lo = i["lon"] as? Double else { return }
+        let name = i["name"] as? String ?? ""
+        await MainActor.run {
+            if self.phase != .browse { return }
+            self.select(Place(name: name, kind: "pin", area: "", coord: Coord(la, lo)), remember: false)
+            self.preview()
+        }
+    }
 }

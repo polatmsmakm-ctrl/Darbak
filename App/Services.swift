@@ -22,6 +22,9 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         manager.startUpdatingLocation()
     }
 
+    /// للتذكير بالأماكن حتى والتطبيق مسكّر
+    func askAlways() { manager.requestAlwaysAuthorization() }
+
     func navigation(_ on: Bool) {
         manager.desiredAccuracy = on ? kCLLocationAccuracyBestForNavigation : kCLLocationAccuracyBest
         manager.pausesLocationUpdatesAutomatically = !on

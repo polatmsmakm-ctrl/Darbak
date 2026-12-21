@@ -4,7 +4,11 @@ import WidgetKit
 
 @main
 struct DarbakWidgets: WidgetBundle {
-    var body: some Widget { DriveLive() }
+    var body: some Widget {
+        DriveLive()
+        ShortcutsWidget()
+        OneTapWidget()
+    }
 }
 
 private let navy = Color(red: 0.06, green: 0.15, blue: 0.27)

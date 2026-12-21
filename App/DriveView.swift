@@ -61,6 +61,7 @@ struct DriveOverlay: View {
                     }
                 }
                 Spacer()
+                RoundButton(icon: model.share.active ? "dot.radiowaves.left.and.right" : "person.2.wave.2", label: "شارك مكانك المباشر", tint: model.share.active ? .green : .primary) { sheet = .share }
                 if prefs.hudButton { RoundButton(icon: "speedometer", label: "عرض على الزجاج") { model.hud = true } }
                 RoundButton(icon: prefs.voice ? "speaker.wave.2.fill" : "speaker.slash.fill", label: prefs.voice ? "كتم الصوت" : "تشغيل الصوت") { prefs.voice.toggle() }
             }

@@ -184,6 +184,34 @@ final class MiniTests: XCTestCase {
         XCTAssertEqual(a.filter { $0.approx == true }.map(\.kind), Array(repeating: .phone, count: 5))
     }
 
+    func testSunAndPolyline() {
+        // الكويت 21 ديسمبر 2026: الشروق ~6:38 والمغرب ~16:52 بتوقيت الكويت
+        let f = ISO8601DateFormatter()
+        let t = Sun.times(on: f.date(from: "2026-12-21T09:00:00Z")!, at: Coord(29.37, 47.98))!
+        XCTAssertEqual(t.rise.timeIntervalSince(f.date(from: "2026-12-21T03:38:00Z")!), 0, accuracy: 300)
+        XCTAssertEqual(t.set.timeIntervalSince(f.date(from: "2026-12-21T13:52:00Z")!), 0, accuracy: 300)
+        XCTAssertTrue(Sun.isNight(f.date(from: "2026-12-21T15:00:00Z")!))
+        XCTAssertFalse(Sun.isNight(f.date(from: "2026-12-21T09:00:00Z")!))
+        // مثال قوقل المعروف
+        XCTAssertEqual(Polyline.encode([Coord(38.5, -120.2), Coord(40.7, -120.95), Coord(43.252, -126.453)]), "_p~iF~ps|U_ulLnnqC_mqNvxq`@")
+        let line = (0...100).map { Coord(29.3 + Double($0) * 0.0001, 47.9) }
+        XCTAssertEqual(Polyline.simplify(line, tolerance: 5).count, 2)
+    }
+
+    func testLaneInference() {
+        func show(_ l: [Lane]) -> String { l.map { $0.isOurs ? "X" : "." }.joined() }
+        // 4 حارات: الطريق يكمل بـ3 والمخرج يمين حارة وحدة
+        XCTAssertEqual(show(Lane.infer(incoming: 4, counts: [3, 1], angles: [0, 20], ramps: [false, true], ours: 1)), "...X")
+        XCTAssertEqual(show(Lane.infer(incoming: 4, counts: [3, 1], angles: [0, 20], ramps: [false, true], ours: 0)), "XXX.")
+        // 3 حارات تتفرع 2 يسار و2 يمين: الحارة اللي بالنص للثنين
+        XCTAssertEqual(show(Lane.infer(incoming: 3, counts: [2, 2], angles: [-15, 15], ramps: [false, false], ours: 0)), "XX.")
+        XCTAssertEqual(show(Lane.infer(incoming: 3, counts: [2, 2], angles: [-15, 15], ramps: [false, false], ours: 1)), ".XX")
+        // عدد المخرج مو معروف: حارة وحدة إذا منحدر
+        XCTAssertEqual(show(Lane.infer(incoming: 3, counts: [0, 0], angles: [-18, 4], ramps: [true, false], ours: 0)), "X..")
+        // ما نعرف حارات الطريق الداخل
+        XCTAssertTrue(Lane.infer(incoming: 0, counts: [2, 1], angles: [0, 20], ramps: [false, true], ours: 1).isEmpty)
+    }
+
     func testSpeedFilter() {
         // 100 كم/س بالضبط مع رجفة ±0.5 م/ث: لازم يطلع 99 إلى 101
         var f = SpeedFilter(), v = 0.0, c = Coord(29.3, 47.9)

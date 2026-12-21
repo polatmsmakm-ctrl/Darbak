@@ -70,6 +70,19 @@ final class MapController: NSObject {
         return out
     }
 
+    private(set) var routeTint: UIColor?, puckTint: UIColor?
+
+    /// ألوان المستخدم لخط المسار والسهم (nil = الافتراضي)
+    func setColors(route: UIColor?, puck: UIColor?) {
+        routeTint = route; puckTint = puck
+        mirror?.setColors(route: route, puck: puck)
+        guard ready, let st = view.style else { return }
+        let c = route ?? (dark ? UIColor(red: 0.3, green: 0.61, blue: 1, alpha: 1) : UIColor(red: 0.12, green: 0.44, blue: 0.84, alpha: 1))
+        (st.layer(withIdentifier: "route") as? MLNLineStyleLayer)?.lineColor = NSExpression(forConstantValue: c)
+        (st.layer(withIdentifier: "forks") as? MLNCircleStyleLayer)?.circleStrokeColor = NSExpression(forConstantValue: c)
+        st.setImage(puckImage(), forName: "puck")
+    }
+
     func setDark(_ on: Bool) {
         guard on != dark else { return }
         dark = on
@@ -334,7 +347,7 @@ final class MapController: NSObject {
             p.lineWidth = 5
             UIColor.white.setStroke(); p.stroke()
             c.setShadow(offset: .zero, blur: 0, color: nil)
-            UIColor(red: 0.05, green: 0.27, blue: 0.6, alpha: 1).setFill(); p.fill()
+            (puckTint ?? UIColor(red: 0.05, green: 0.27, blue: 0.6, alpha: 1)).setFill(); p.fill()
         }
     }
 
@@ -367,6 +380,7 @@ extension MapController: MLNMapViewDelegate {
         filter(category)
         for (k, v) in shapes { (style.source(withIdentifier: k) as? MLNShapeSource)?.shape = v }
         apply(lineWidth: lineWidth, branches: branchesVisible)
+        if routeTint != nil || puckTint != nil { setColors(route: routeTint, puck: puckTint) }
     }
 
     func mapView(_ mapView: MLNMapView, shouldChangeFrom oldCamera: MLNMapCamera, to newCamera: MLNMapCamera, reason: MLNCameraChangeReason) -> Bool {

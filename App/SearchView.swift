@@ -148,8 +148,9 @@ struct SettingsView: View {
                     NavigationLink { RadarSettings() } label: { HStack { Label("الرادارات والسرعة", systemImage: "camera.fill"); Spacer(); Text(prefs.radar ? "شغال" : "مطفي").foregroundStyle(.secondary) } }
                 } footer: { Text("كل ميزة لها زر: الأنواع، النغمة، الاهتزاز، المسافة، وغيرها. حد السرعة اللي عليه ≈ تقديري، فاتبع اللوحات.") }
                 Section("شكل الخريطة") {
-                    Picker("المظهر", selection: $prefs.theme) { Text("تلقائي").tag(0); Text("نهاري").tag(1); Text("ليلي").tag(2) }.pickerStyle(.segmented)
+                    Picker("المظهر", selection: $prefs.theme) { Text("مثل الجوال").tag(0); Text("بعد المغرب").tag(3); Text("نهاري").tag(1); Text("ليلي").tag(2) }.pickerStyle(.segmented)
                 }
+                MoreSettings()
                 Section("أماكني") {
                     place("البيت", saved.home, .home) { saved.home = nil }
                     place("الدوام", saved.work, .work) { saved.work = nil }

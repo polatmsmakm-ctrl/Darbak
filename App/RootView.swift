@@ -3,12 +3,12 @@ import MapKit
 import SwiftUI
 
 extension Color {
-    static let route = Color(red: 0.12, green: 0.44, blue: 0.84)
+    static var route: Color { Palette.ui(UserDefaults.standard.string(forKey: "routeColor") ?? "").map(Color.init(uiColor:)) ?? Color(red: 0.12, green: 0.44, blue: 0.84) }
     static let navy = Color(red: 0.06, green: 0.15, blue: 0.27)
 }
 
 enum Sheet: String, Identifiable {
-    case search, origin, stop, settings, steps, home, work, saved, marks, satellite, traffic, along, report, radar, trips
+    case search, origin, stop, settings, steps, home, work, saved, marks, satellite, traffic, along, report, radar, trips, depart, remind, practice, share
     var id: String { rawValue }
 }
 
@@ -56,6 +56,10 @@ struct RootView: View {
             case .report: ReportView()
             case .radar: NavigationStack { RadarSettings() }.environment(\.layoutDirection, .rightToLeft)
             case .trips: NavigationStack { TripsView() }.environment(\.layoutDirection, .rightToLeft)
+            case .depart: if let p = model.selected { DepartureView(place: p) }
+            case .remind: if let p = model.selected { ReminderView(place: p) }
+            case .practice: PracticeView()
+            case .share: ShareLiveView(share: model.share)
             }
         }
         .alert("تنبيه", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
@@ -140,6 +144,19 @@ struct BrowseOverlay: View {
                 }
                 .padding(.horizontal, 14)
             }
+            if let v = model.update {
+                HStack(spacing: 10) {
+                    Image(systemName: "arrow.down.app.fill").font(.title2).foregroundStyle(Color.route)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("نسخة جديدة \(v) جاهزة").font(.subheadline.weight(.semibold))
+                        Text("نزّلها وركّبها بـSideloadly").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Link("تنزيل", destination: Updates.ipa).font(.subheadline.weight(.semibold))
+                    Button { model.update = nil } label: { Image(systemName: "xmark").frame(width: 30, height: 36) }.buttonStyle(.plain).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16)).padding(.horizontal, 14)
+            }
             Spacer()
             HStack(alignment: .bottom) {
                 if model.category != nil, model.selected == nil {
@@ -176,9 +193,16 @@ struct BrowseOverlay: View {
     }
 
     private var categoryList: some View {
-        ScrollView {
+        let all = model.categoryPlaces
+        let list = model.openOnly ? all.filter { $0.openStatus?.open == true } : all
+        return ScrollView {
             LazyVStack(spacing: 0) {
-                ForEach(model.categoryPlaces) { p in
+                Toggle(isOn: $model.openOnly) { Label("المفتوح الحين بس", systemImage: "clock") }
+                    .font(.subheadline.weight(.medium)).padding(.horizontal, 16).padding(.vertical, 8)
+                if model.openOnly, list.isEmpty {
+                    Text(all.contains { $0.openStatus != nil } ? "كلها مسكّرة الحين." : "ما عندنا أوقات دوام لهالأماكن.").font(.subheadline).foregroundStyle(.secondary).padding(16)
+                }
+                ForEach(list) { p in
                     Button { model.select(p) } label: { PlaceRow(place: p, from: model.location.coord ?? model.map.center).padding(.horizontal, 16).padding(.vertical, 6) }.buttonStyle(.plain)
                     Divider().padding(.leading, 58)
                 }
@@ -307,6 +331,9 @@ struct PlaceCard: View {
             Button("شوفه من القمر الصناعي", systemImage: "globe.asia.australia") { sheet = .satellite }
             ShareLink("مشاركة الموقع", item: URL(string: "https://maps.apple.com/?ll=\(ll)")!)
             Divider()
+            Button("متى أطلع؟", systemImage: "alarm") { sheet = .depart }
+            Button("ذكّرني لما أقرب", systemImage: "bell.badge") { sheet = .remind }
+            Divider()
             Button("خله البيت", systemImage: "house") { saved.home = place }
             Button("خله الدوام", systemImage: "briefcase") { saved.work = place }
         } label: { Image(systemName: "ellipsis").font(.headline).frame(width: 30, height: 46) }
@@ -365,6 +392,7 @@ struct PreviewOverlay: View {
                     line("plus.circle", "محطة بالنص", "إضافة") { sheet = .stop }
                     if !model.legs.isEmpty {
                         line("arrow.triangle.branch", model.totalForks == 0 ? "بدون مفارق تلخبط" : "\(model.totalForks) مفارق لازم تنتبه لها", "الخطوات") { sheet = .steps }
+                        if model.totalForks > 0 { line("binoculars", "شوف المفارق قبل لا تطلع", "تدرّب") { sheet = .practice } }
                     }
                 }
                 if !model.legs.isEmpty {

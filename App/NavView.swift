@@ -42,6 +42,7 @@ struct NavOverlay: View {
             if let h = model.shownHazard { HazardBar(distance: h.distance, hazard: h.hazard) }
             StillThere()
             AverageBar()
+            HStack { SharingBadge(share: model.share) { sheet = .share }; Spacer() }
             Spacer()
             HStack(alignment: .bottom) {
                 if !model.following {
@@ -55,10 +56,7 @@ struct NavOverlay: View {
                     if model.snap?.arrived != true {
                         if prefs.radar, prefs.reportButton { RoundButton(icon: "exclamationmark.bubble.fill", label: "بلّغ عن رادار أو مطب", tint: .red) { sheet = .report } }
                         RoundButton(icon: "fuelpump", label: "أماكن على الطريق") { sheet = .along }
-                        ShareLink(item: model.shareText) {
-                            Image(systemName: "square.and.arrow.up").font(.system(size: 18, weight: .semibold)).foregroundStyle(Color.primary).frame(width: 48, height: 48).background(.regularMaterial, in: Circle())
-                        }
-                        .accessibilityLabel("شارك الرحلة")
+                        RoundButton(icon: model.share.active ? "dot.radiowaves.left.and.right" : "person.2.wave.2", label: "شارك مكانك المباشر", tint: model.share.active ? .green : .primary) { sheet = .share }
                     }
                     if prefs.hudButton { RoundButton(icon: "speedometer", label: "عرض على الزجاج") { model.hud = true } }
                     if model.simulating {

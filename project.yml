@@ -13,7 +13,7 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.3"
+    MARKETING_VERSION: "1.4"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""
 targets:
@@ -41,6 +41,10 @@ targets:
         CFBundleDevelopmentRegion: ar
         UILaunchScreen: {}
         UIBackgroundModes: [location, audio]
+        NSLocationAlwaysAndWhenInUseUsageDescription: عشان نذكّرك لما تقرب من مكان طلبت التذكير فيه، حتى والتطبيق مسكّر.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.rashid.darbak
+            CFBundleURLSchemes: [darbak]
         NSLocationWhenInUseUsageDescription: نستخدم موقعك عشان نحسب لك الطريق وننبهك قبل كل مفرق.
         NSLocationTemporaryUsageDescriptionDictionary:
           Navigation: نحتاج الموقع الدقيق عشان نعرف أي فرع دخلته.
